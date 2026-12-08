@@ -1,0 +1,205 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidWorkspaceRecord(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'recordType',
+          'title',
+          'summary',
+          'laborLawChecked',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'recordType',
+          'title',
+          'summary',
+          'externalUrl',
+          'shiftHours',
+          'laborLawChecked',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.recordType is string
+        && data.recordType in ['calendar_shift', 'google_form', 'labor_compliance', 'workspace_note']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 600
+        && (!('externalUrl' in data) || (
+          data.externalUrl is string
+          && data.externalUrl.size() <= 500
+          && (data.externalUrl == '' || data.externalUrl.matches('^https://.*$'))
+        ))
+        && (!('shiftHours' in data) || (
+          data.shiftHours is number
+          && data.shiftHours >= 0
+          && data.shiftHours <= 24
+        ))
+        && data.laborLawChecked is bool
+        && data.status is string
+        && data.status in ['active', 'completed', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLaborComplianceConsent(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'version',
+          'acceptedAppTerms',
+          'acceptedIndianLaborLaws',
+          'acceptedPrivacyAndMaps',
+          'confirmedAge18Plus',
+          'operatingRole',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'version',
+          'acceptedAppTerms',
+          'acceptedIndianLaborLaws',
+          'acceptedPrivacyAndMaps',
+          'confirmedAge18Plus',
+          'operatingRole',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.version is string
+        && data.version.size() >= 1
+        && data.version.size() <= 64
+        && data.acceptedAppTerms == true
+        && data.acceptedIndianLaborLaws == true
+        && data.acceptedPrivacyAndMaps == true
+        && data.confirmedAge18Plus == true
+        && data.operatingRole is string
+        && data.operatingRole in ['worker', 'employer']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection 1: Owner-scoped Daily Jobs Workspace & Indian Labor Law records
+    match /workspaceRecords/{recordId} {
+      allow get: if isSignedIn()
+        && isValidId(recordId)
+        && resource != null
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(recordId)
+        && isValidWorkspaceRecord(incoming())
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(recordId)
+        && isValidWorkspaceRecord(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'archived'
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Update status (complete or archive)
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ||
+          // Action 2: Edit record details & labor law check
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'summary',
+            'externalUrl',
+            'shiftHours',
+            'laborLawChecked',
+            'status',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(recordId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection 2: Private Indian Labor Laws & DPDPA 2023 Consent Records (PII-isolated)
+    match /laborComplianceConsents/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && (resource == null || existing().ownerId == request.auth.uid);
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidLaborComplianceConsent(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidLaborComplianceConsent(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version',
+          'acceptedAppTerms',
+          'acceptedIndianLaborLaws',
+          'acceptedPrivacyAndMaps',
+          'confirmedAge18Plus',
+          'operatingRole',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

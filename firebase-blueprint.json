@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "WorkspaceRecord": {
+      "title": "WorkspaceRecord",
+      "description": "User-owned Daily Jobs cloud record syncing Google Calendar shifts, Google Forms links, and Indian Labor Law compliance notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the record owner."
+        },
+        "recordType": {
+          "type": "string",
+          "enum": ["calendar_shift", "google_form", "labor_compliance", "workspace_note"],
+          "description": "Category of the synced workspace or compliance record."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short descriptive title of the record."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Details of the shift, form, or Indian Labor Law note."
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https://",
+          "description": "Optional HTTPS link to the associated Google Calendar event, Google Form, or Drive document."
+        },
+        "shiftHours": {
+          "type": "number",
+          "description": "Optional planned shift duration in hours (used to flag OSH Code 2020 >8h overtime compliance)."
+        },
+        "laborLawChecked": {
+          "type": "boolean",
+          "description": "Whether Indian Labor Law safeguards (18+ age, minimum wages, OSH shift cap) were confirmed."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed", "archived"],
+          "description": "Lifecycle status of the record; archived is terminal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "recordType",
+        "title",
+        "summary",
+        "laborLawChecked",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LaborComplianceConsent": {
+      "title": "LaborComplianceConsent",
+      "description": "Private user consent record confirming acceptance of Daily Jobs terms, Indian Labor Laws (Code on Wages 2019, OSH Code 2020, Social Security Code 2020, Child Labour Prohibition Act 1986, POSH Act 2013), and DPDPA 2023.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Terms and Indian Labor Law declaration version identifier."
+        },
+        "acceptedAppTerms": {
+          "type": "boolean",
+          "description": "Confirmed acceptance of Daily Jobs platform usage terms."
+        },
+        "acceptedIndianLaborLaws": {
+          "type": "boolean",
+          "description": "Confirmed compliance with Indian Labor Laws and workplace safety rules."
+        },
+        "acceptedPrivacyAndMaps": {
+          "type": "boolean",
+          "description": "Confirmed acceptance of DPDPA 2023 privacy policy and Google Maps terms."
+        },
+        "confirmedAge18Plus": {
+          "type": "boolean",
+          "description": "Confirmed 18+ age compliance under Child and Adolescent Labour Prohibition Act."
+        },
+        "operatingRole": {
+          "type": "string",
+          "enum": ["worker", "employer"],
+          "description": "User's active role at the time of consent."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial consent."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest consent update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "acceptedAppTerms",
+        "acceptedIndianLaborLaws",
+        "acceptedPrivacyAndMaps",
+        "confirmedAge18Plus",
+        "operatingRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/workspaceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "Owner-scoped cloud records for Google Calendar shifts, Google Forms, and Indian Labor Law compliance tracking."
+    },
+    "/laborComplianceConsents/{userId}": {
+      "schema": { "$ref": "#/entities/LaborComplianceConsent" },
+      "description": "Private owner-scoped Indian Labor Law and DPDPA 2023 acceptance records keyed by Firebase UID."
+    }
+  }
+}

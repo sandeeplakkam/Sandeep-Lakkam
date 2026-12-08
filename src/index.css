@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Public Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #F8F9FB;
+    color: #0F172A;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.blueprint-grid {
+  background-color: #F8F9FB;
+  background-image:
+    linear-gradient(to right, rgba(30, 42, 74, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 42, 74, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Responsive CSS Masonry Image Gallery */
+.masonry-gallery {
+  column-count: 1;
+  column-gap: 1rem;
+}
+
+@media (min-width: 640px) {
+  .masonry-gallery {
+    column-count: 2;
+    column-gap: 1rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .masonry-gallery {
+    column-count: 3;
+    column-gap: 1.25rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .masonry-gallery {
+    column-count: 4;
+    column-gap: 1.25rem;
+  }
+}
+
+.masonry-gallery-item {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  margin-bottom: 1rem;
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 1024px) {
+  .masonry-gallery-item {
+    margin-bottom: 1.25rem;
+  }
+}
+
+.masonry-gallery-item:hover,
+.masonry-gallery-item:focus-within {
+  transform: translateY(-2px);
+}
+
+.masonry-gallery-media {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.masonry-gallery-item:hover .masonry-gallery-media,
+.masonry-gallery-item:focus-within .masonry-gallery-media {
+  transform: scale(1.045);
+}
+
+.masonry-gallery-overlay {
+  background: linear-gradient(
+    to top,
+    rgba(15, 23, 42, 0.86) 0%,
+    rgba(15, 23, 42, 0.36) 48%,
+    rgba(15, 23, 42, 0.04) 100%
+  );
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.masonry-gallery-item:hover .masonry-gallery-overlay,
+.masonry-gallery-item:focus-within .masonry-gallery-overlay {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .masonry-gallery-overlay {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Multilingual & WCAG Accessibility Modes */
+html.a11y-text-lg {
+  font-size: 112.5%;
+}
+
+html.a11y-text-xl {
+  font-size: 125%;
+}
+
+html.a11y-reduced-motion *,
+html.a11y-reduced-motion *::before,
+html.a11y-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Strong visible keyboard focus rings across all interactive controls */
+:is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #0F7B58;
+  outline-offset: 2px;
+}
+
+/* Skip to main content link for keyboard & screen-reader users */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0.5rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  background-color: #0F172A;
+  color: #FFFFFF;
+  font-size: 0.875rem;
+  font-weight: 700;
+  border-radius: 0.5rem;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+}
+
+/* High-Contrast Readability Mode (sunlight & low-vision friendly without breaking CTA colors) */
+html.a11y-high-contrast body {
+  background-color: #FFFFFF;
+  color: #020617;
+}
+
+html.a11y-high-contrast .text-slate-500,
+html.a11y-high-contrast .text-slate-600 {
+  color: #1E293B;
+}
+
+html.a11y-high-contrast .border-slate-200,
+html.a11y-high-contrast .border-slate-300 {
+  border-color: #334155;
+}
+
+html.a11y-high-contrast :is(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid #D97706;
+  outline-offset: 2px;
+}
+

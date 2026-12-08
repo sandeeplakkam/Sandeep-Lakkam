@@ -1,0 +1,11 @@
+{
+  "name": "Remix DJ-Daily Jobs",
+  "description": "Seamlessly integrate and display live images directly from your HTML code for real-time updates.",
+  "requestFramePermissions": [
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
