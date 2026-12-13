@@ -15,8 +15,11 @@ import {
   adminDeleteWorksite,
   adminModerateJob,
   adminSetEkycStatus,
+  adminUpdateEkycDetails,
   adminUpdateEscrowStatus,
+  adminUpdateUserDetails,
   adminUpdateWorkerVerification,
+  adminUpdateWorksiteDetails,
   applyToJob,
   bookMicroSlot,
   boostJobListing,
@@ -29,6 +32,7 @@ import {
   createTrainingMaterial,
   createWorksite,
   deleteTrainingMaterial,
+  deleteUserAccountData,
   ensureWorkspaceSeeded,
   getAdminOverview,
   getEkycVerification,
@@ -77,6 +81,10 @@ import {
 } from './src/lib/indianKycValidation.ts';
 import { registerAdminSocket, unregisterAdminSocket } from './src/lib/adminEventBus.ts';
 import { issueServerPhoneOtp, verifyServerPhoneOtp } from './src/lib/phoneOtpAuth.ts';
+import {
+  getPlatformSettings,
+  updatePlatformSettings,
+} from './src/lib/platformSettingsStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -90,6 +98,138 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Apple App Store & Google Play Store Verification + Mandatory Public Legal URLs
+  // ---------------------------------------------------------------------------
+  app.get('/.well-known/apple-app-site-association', (_req, res) => {
+    res.type('application/json');
+    res.sendFile(path.resolve(__dirname, 'public/.well-known/apple-app-site-association'));
+  });
+
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    res.type('application/json');
+    res.sendFile(path.resolve(__dirname, 'public/.well-known/assetlinks.json'));
+  });
+
+  // Serve uploaded media assets (MP4 explainer videos, posters, logo, PDFs) with explicit
+  // Accept-Ranges: bytes in both dev and production so iOS Safari & Chrome stream/seek reliably.
+  app.use(
+    '/assets/aistudio',
+    express.static(path.resolve(__dirname, 'public/assets/aistudio'), {
+      acceptRanges: true,
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        res.setHeader('Accept-Ranges', 'bytes');
+        if (filePath.endsWith('.mp4')) {
+          res.setHeader('Content-Type', 'video/mp4');
+        }
+      },
+    })
+  );
+
+  const renderStoreLegalHtml = (title: string, bodyHtml: string) => `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} — Daily Jobs</title>
+  <style>
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #F8F9FB; color: #0F172A; margin: 0; padding: 24px 16px; line-height: 1.65; }
+    main { max-width: 760px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 28px 24px; }
+    h1 { color: #0B224B; margin-top: 0; font-size: 1.65rem; }
+    h2 { color: #0B224B; font-size: 1.1rem; margin-top: 1.5rem; }
+    p, li { color: #334155; font-size: 0.95rem; }
+    a { color: #0F7B58; font-weight: 600; }
+    .nav { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid #E2E8F0; font-size: 0.875rem; }
+    .badge { display: inline-block; background: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="nav">
+      <a href="/">← Back to Daily Jobs</a>
+      <a href="/privacy-policy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/account-deletion">Account &amp; Data Deletion</a>
+    </div>
+    <span class="badge">Daily Jobs · Connecting Careers (India)</span>
+    <h1>${title}</h1>
+    ${bodyHtml}
+  </main>
+</body>
+</html>`;
+
+  app.get('/privacy-policy', (_req, res) => {
+    res.type('text/html').send(
+      renderStoreLegalHtml(
+        'Privacy Policy',
+        `
+        <p><strong>Effective Date:</strong> 2026 · <strong>Compliance:</strong> Digital Personal Data Protection Act (DPDPA), 2023 (India), Apple App Store Review Guidelines, and Google Play Data Safety Standards.</p>
+        <h2>1. Data We Collect</h2>
+        <ul>
+          <li><strong>Account &amp; Identity:</strong> Name, email address (Google Sign-In), or India +91 mobile number (OTP login), plus masked eKYC verification details (Aadhaar last 4 digits, PAN status, bank IFSC/UPI verification) required for safe wage settlement.</li>
+          <li><strong>Location (Foreground Only):</strong> Approximate and precise GPS coordinates are accessed <em>only while you actively use the app</em> to find jobs within 5 km and verify 50m–150m site geofence check-ins. We never sell location data or track users in the background off-shift.</li>
+          <li><strong>Camera &amp; Microphone (Optional, User-Initiated):</strong> Used only when you explicitly take an eKYC selfie, upload worksite photos, or use voice search/live dispatch.</li>
+        </ul>
+        <h2>2. How We Use Your Data</h2>
+        <p>We use your data exclusively to match workers with nearby verified employers, secure pre-funded UPI wage escrow, prevent fraud, and provide multilingual voice and accessibility assistance. We never sell personal data to third-party advertisers.</p>
+        <h2>3. Data Retention &amp; Deletion</h2>
+        <p>You may permanently delete your Daily Jobs account and associated personal profile data at any time directly inside the app (<strong>Account &amp; Privacy → Delete Account</strong>) or by following instructions at <a href="/account-deletion">/account-deletion</a>. Statutory wage/escrow ledger records required by Indian tax or labor law are retained only as legally mandated.</p>
+        <h2>4. Grievance Officer &amp; Contact</h2>
+        <p>For privacy requests, DPDPA data access, or correction inquiries, email <a href="mailto:sandeep.lakkam@gmail.com">sandeep.lakkam@gmail.com</a>.</p>
+        `
+      )
+    );
+  });
+
+  app.get('/terms', (_req, res) => {
+    res.type('text/html').send(
+      renderStoreLegalHtml(
+        'Terms of Service',
+        `
+        <p>By using <strong>Daily Jobs — Connecting Careers</strong> on Web, iOS, or Android, you agree to these Terms of Service and applicable Indian labor and safety regulations.</p>
+        <h2>1. Eligibility &amp; Zero Worker Fee Policy</h2>
+        <ul>
+          <li>All users must be at least <strong>18 years of age</strong>.</li>
+          <li>Daily Jobs charges <strong>₹0 registration or job-application fees to workers</strong>. Employers must never demand deposits or placement fees from workers.</li>
+        </ul>
+        <h2>2. Verified Shifts, Escrow &amp; Safety</h2>
+        <ul>
+          <li>Employers agree to pre-fund shift wages in escrow and honor statutory minimum wages and safe working conditions under Indian labour codes.</li>
+          <li>On-site attendance uses 50m–150m geofenced OTP verification to protect both worker payout certainty and employer attendance accuracy.</li>
+          <li>Emergency access to Indian national helplines (112, 100, 1091, 1930) is available directly inside the app.</li>
+        </ul>
+        <h2>3. Account Termination &amp; Support</h2>
+        <p>You may delete your account at any time inside the app or via <a href="/account-deletion">/account-deletion</a>. Support contact: <a href="mailto:sandeep.lakkam@gmail.com">sandeep.lakkam@gmail.com</a>.</p>
+        `
+      )
+    );
+  });
+
+  app.get('/account-deletion', (_req, res) => {
+    res.type('text/html').send(
+      renderStoreLegalHtml(
+        'Account & Data Deletion',
+        `
+        <p>Daily Jobs supports instant self-service account and personal data deletion in compliance with <strong>Apple App Store Guideline 5.1.1(v)</strong>, <strong>Google Play Data Safety</strong>, and India's <strong>DPDPA 2023</strong>.</p>
+        <h2>Option 1: Delete Immediately Inside the App</h2>
+        <ol>
+          <li>Open <strong>Daily Jobs</strong> and sign in to your account.</li>
+          <li>Click <strong>Terms &amp; Privacy</strong> (or <strong>Delete Account</strong> in the footer/account bar).</li>
+          <li>Confirm permanent deletion. Your user account, worker/employer profile, saved eKYC details, chat history, and cloud workspace notes are permanently deleted immediately.</li>
+        </ol>
+        <h2>Option 2: Request Deletion by Email</h2>
+        <p>If you cannot sign in, email <a href="mailto:sandeep.lakkam@gmail.com?subject=Daily%20Jobs%20Account%20Deletion%20Request">sandeep.lakkam@gmail.com</a> from your registered email address or include your registered +91 phone number. We process manual deletion requests within 7 business days.</p>
+        <h2>What Data Is Deleted vs. Retained</h2>
+        <ul>
+          <li><strong>Deleted immediately:</strong> Profile details, worker skills, saved worksites, eKYC verification records, AI chat history, and personal workspace notes.</li>
+          <li><strong>Retained only if required by law:</strong> Anonymized statutory financial/escrow settlement receipts required under Indian GST or accounting laws.</li>
+        </ul>
+        `
+      )
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -252,6 +392,18 @@ async function startServer() {
       return res.json(updated);
     } catch (error: any) {
       return res.status(500).json({ error: error.message || 'Failed to switch role.' });
+    }
+  });
+
+  app.delete('/api/user/account', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      await deleteUserAccountData(uid);
+      return res.json({ deleted: true, uid });
+    } catch (error: any) {
+      return res
+        .status(500)
+        .json({ error: error.message || 'Failed to delete account data.' });
     }
   });
 
@@ -1663,9 +1815,37 @@ async function startServer() {
   app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
     try {
       const overview = await getAdminOverview();
-      return res.json(overview);
+      return res.json({
+        ...overview,
+        platformSettings: getPlatformSettings(),
+      });
     } catch (error: any) {
       return res.status(500).json({ error: error.message || 'Failed to load admin console data.' });
+    }
+  });
+
+  app.get('/api/admin/platform-settings', requireAuth, requireAdmin, (_req: AuthRequest, res) => {
+    return res.json(getPlatformSettings());
+  });
+
+  app.patch('/api/admin/platform-settings', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+    try {
+      const actor = req.user?.email || req.user?.uid || 'Admin';
+      const result = updatePlatformSettings(req.body ?? {}, actor);
+      if (!result.ok) {
+        return res.status(400).json({ error: result.error });
+      }
+      captureEvent(req, {
+        category: 'admin',
+        eventType: 'admin_platform_bank_gst_updated',
+        actorRole: 'admin',
+        entityType: 'platform_settings',
+        entityId: 'global',
+        summary: `Admin updated Platform Bank & GST details (${result.settings.companyLegalName} · GSTIN ${result.settings.gstin} · IFSC ${result.settings.bankIfsc}).`,
+      });
+      return res.json(result.settings);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || 'Failed to save platform Bank & GST settings.' });
     }
   });
 
@@ -1681,6 +1861,17 @@ async function startServer() {
         isVerified?: boolean;
         isBoosted?: boolean;
         category?: string;
+        title?: string;
+        companyName?: string;
+        city?: string;
+        locality?: string;
+        salaryMinInr?: number;
+        salaryMaxInr?: number;
+        positions?: number;
+        address?: string;
+        hrName?: string;
+        hrPhone?: string;
+        shiftTiming?: string;
       } = {};
 
       if (body.status !== undefined) {
@@ -1702,6 +1893,51 @@ async function startServer() {
         }
         patch.category = cat;
       }
+      if (typeof body.title === 'string' && body.title.trim()) {
+        patch.title = body.title.trim().slice(0, 140);
+      }
+      if (typeof body.companyName === 'string' && body.companyName.trim()) {
+        patch.companyName = body.companyName.trim().slice(0, 140);
+      }
+      if (typeof body.city === 'string' && body.city.trim()) {
+        patch.city = body.city.trim().slice(0, 80);
+      }
+      if (typeof body.locality === 'string' && body.locality.trim()) {
+        patch.locality = body.locality.trim().slice(0, 120);
+      }
+      if (body.salaryMinInr !== undefined) {
+        const minW = Number(body.salaryMinInr);
+        if (!Number.isFinite(minW) || minW < 100 || minW > 500000) {
+          return res.status(400).json({ error: 'Invalid minimum salary/wage.' });
+        }
+        patch.salaryMinInr = Math.round(minW);
+      }
+      if (body.salaryMaxInr !== undefined) {
+        const maxW = Number(body.salaryMaxInr);
+        if (!Number.isFinite(maxW) || maxW < 100 || maxW > 500000) {
+          return res.status(400).json({ error: 'Invalid maximum salary/wage.' });
+        }
+        patch.salaryMaxInr = Math.round(maxW);
+      }
+      if (body.positions !== undefined) {
+        const count = Number(body.positions);
+        if (!Number.isFinite(count) || count < 1 || count > 5000) {
+          return res.status(400).json({ error: 'Invalid positions count.' });
+        }
+        patch.positions = Math.round(count);
+      }
+      if (typeof body.address === 'string' && body.address.trim()) {
+        patch.address = body.address.trim().slice(0, 300);
+      }
+      if (typeof body.hrName === 'string' && body.hrName.trim()) {
+        patch.hrName = body.hrName.trim().slice(0, 100);
+      }
+      if (typeof body.hrPhone === 'string' && body.hrPhone.trim()) {
+        patch.hrPhone = body.hrPhone.trim().slice(0, 24);
+      }
+      if (typeof body.shiftTiming === 'string' && body.shiftTiming.trim()) {
+        patch.shiftTiming = body.shiftTiming.trim().slice(0, 100);
+      }
 
       if (Object.keys(patch).length === 0) {
         return res.status(400).json({ error: 'No moderation changes provided.' });
@@ -1715,7 +1951,7 @@ async function startServer() {
         actorRole: 'admin',
         entityType: 'job',
         entityId: jobId,
-        summary: `Admin moderated job #${jobId} ("${updated.title}"): ${JSON.stringify(patch)}.`,
+        summary: `Admin updated job #${jobId} ("${updated.title}").`,
       });
       return res.json(updated);
     } catch (error: any) {
@@ -1768,6 +2004,92 @@ async function startServer() {
     }
   });
 
+  app.patch('/api/admin/ekyc/:userUid/details', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const userUid = typeof req.params.userUid === 'string' ? req.params.userUid.trim() : '';
+      if (!userUid || userUid.length > 128) {
+        return res.status(400).json({ error: 'Invalid user ID.' });
+      }
+      const body = req.body ?? {};
+      const patch: {
+        fullName?: string;
+        panHolderName?: string;
+        panMasked?: string;
+        bankAccountHolderName?: string;
+        bankAccountMasked?: string;
+        bankIfsc?: string;
+        bankName?: string;
+        bankAccountType?: string;
+        upiId?: string;
+        aadhaarBankLinked?: boolean;
+        overallStatus?: 'verified' | 'pending';
+      } = {};
+
+      if (typeof body.fullName === 'string' && body.fullName.trim()) {
+        patch.fullName = body.fullName.trim().slice(0, 120);
+      }
+      if (typeof body.panHolderName === 'string') {
+        patch.panHolderName = body.panHolderName.trim().slice(0, 120);
+      }
+      if (typeof body.panMasked === 'string') {
+        patch.panMasked = body.panMasked.trim().slice(0, 20);
+      }
+      if (typeof body.bankAccountHolderName === 'string') {
+        patch.bankAccountHolderName = body.bankAccountHolderName.trim().slice(0, 120);
+      }
+      if (typeof body.bankAccountMasked === 'string') {
+        patch.bankAccountMasked = body.bankAccountMasked.trim().slice(0, 32);
+      }
+      if (typeof body.bankIfsc === 'string' && body.bankIfsc.trim()) {
+        const cleanIfsc = body.bankIfsc.trim().toUpperCase();
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+          return res.status(400).json({ error: 'Invalid 11-character IFSC code.' });
+        }
+        patch.bankIfsc = cleanIfsc;
+        const lookup = lookupIndianBankByIfsc(cleanIfsc);
+        if (lookup.valid && lookup.bankName && !body.bankName) {
+          patch.bankName = lookup.bankName;
+        }
+      }
+      if (typeof body.bankName === 'string' && body.bankName.trim()) {
+        patch.bankName = body.bankName.trim().slice(0, 120);
+      }
+      if (typeof body.bankAccountType === 'string' && body.bankAccountType.trim()) {
+        patch.bankAccountType = body.bankAccountType.trim().slice(0, 32);
+      }
+      if (typeof body.upiId === 'string') {
+        const rawUpi = body.upiId.trim();
+        if (rawUpi) {
+          const check = validateIndianUpiId(rawUpi);
+          if (!check.valid) return res.status(400).json({ error: check.error || 'Invalid UPI ID.' });
+          patch.upiId = check.normalized;
+        } else {
+          patch.upiId = '';
+        }
+      }
+      if (typeof body.aadhaarBankLinked === 'boolean') {
+        patch.aadhaarBankLinked = body.aadhaarBankLinked;
+      }
+      if (body.overallStatus === 'verified' || body.overallStatus === 'pending') {
+        patch.overallStatus = body.overallStatus;
+      }
+
+      const updated = await adminUpdateEkycDetails(userUid, patch);
+      if (!updated) return res.status(404).json({ error: 'eKYC record not found.' });
+      captureEvent(req, {
+        category: 'admin',
+        eventType: 'admin_ekyc_details_updated',
+        actorRole: 'admin',
+        entityType: 'ekyc',
+        entityId: updated.id,
+        summary: `Admin updated eKYC & Bank/UPI details for ${updated.fullName} (IFSC ${updated.bankIfsc || '—'}).`,
+      });
+      return res.json(updated);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || 'Failed to update eKYC details.' });
+    }
+  });
+
   app.patch('/api/admin/users/:uid/role', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     try {
       const uid = typeof req.params.uid === 'string' ? req.params.uid.trim() : '';
@@ -1791,21 +2113,99 @@ async function startServer() {
     }
   });
 
+  app.patch('/api/admin/users/:uid', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const uid = typeof req.params.uid === 'string' ? req.params.uid.trim() : '';
+      if (!uid || uid.length > 128) {
+        return res.status(400).json({ error: 'Invalid user ID.' });
+      }
+      const body = req.body ?? {};
+      const patch: {
+        displayName?: string;
+        phone?: string | null;
+        activeRole?: 'employer' | 'worker';
+      } = {};
+      if (typeof body.displayName === 'string' && body.displayName.trim()) {
+        patch.displayName = body.displayName.trim().slice(0, 120);
+      }
+      if (body.phone !== undefined) {
+        patch.phone = typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 24) : null;
+      }
+      if (body.activeRole === 'worker' || body.activeRole === 'employer') {
+        patch.activeRole = body.activeRole;
+      }
+      if (Object.keys(patch).length === 0) {
+        return res.status(400).json({ error: 'No user detail updates provided.' });
+      }
+      const updated = await adminUpdateUserDetails(uid, patch);
+      if (!updated) return res.status(404).json({ error: 'User not found.' });
+      captureEvent(req, {
+        category: 'admin',
+        eventType: 'admin_user_updated',
+        actorRole: 'admin',
+        entityType: 'user',
+        entityId: uid,
+        summary: `Admin updated account details for ${updated.displayName} (${updated.email}).`,
+      });
+      return res.json(updated);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || 'Failed to update user details.' });
+    }
+  });
+
   app.patch('/api/admin/workers/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     try {
       const workerId = Number(req.params.id);
       if (!Number.isInteger(workerId) || workerId <= 0) {
         return res.status(400).json({ error: 'Invalid worker ID.' });
       }
-      const patch: { kycStatus?: 'verified' | 'pending'; isTopPro?: boolean } = {};
-      if (req.body?.kycStatus !== undefined) {
-        if (!['verified', 'pending'].includes(req.body.kycStatus)) {
+      const body = req.body ?? {};
+      const patch: {
+        kycStatus?: 'verified' | 'pending';
+        isTopPro?: boolean;
+        fullName?: string;
+        phone?: string;
+        upiId?: string;
+        baseArea?: string;
+        skills?: string[];
+        aadhaarLast4?: string;
+      } = {};
+      if (body.kycStatus !== undefined) {
+        if (!['verified', 'pending'].includes(body.kycStatus)) {
           return res.status(400).json({ error: 'Invalid worker KYC status.' });
         }
-        patch.kycStatus = req.body.kycStatus;
+        patch.kycStatus = body.kycStatus;
       }
-      if (req.body?.isTopPro !== undefined) {
-        patch.isTopPro = Boolean(req.body.isTopPro);
+      if (body.isTopPro !== undefined) {
+        patch.isTopPro = Boolean(body.isTopPro);
+      }
+      if (typeof body.fullName === 'string' && body.fullName.trim()) {
+        patch.fullName = body.fullName.trim().slice(0, 120);
+      }
+      if (typeof body.phone === 'string' && body.phone.trim()) {
+        patch.phone = body.phone.trim().slice(0, 24);
+      }
+      if (typeof body.upiId === 'string' && body.upiId.trim()) {
+        const upiCheck = validateIndianUpiId(body.upiId.trim());
+        if (!upiCheck.valid) return res.status(400).json({ error: upiCheck.error || 'Invalid UPI ID.' });
+        patch.upiId = upiCheck.normalized;
+      }
+      if (typeof body.baseArea === 'string' && body.baseArea.trim()) {
+        patch.baseArea = body.baseArea.trim().slice(0, 120);
+      }
+      if (Array.isArray(body.skills)) {
+        const cleanSkills = body.skills
+          .filter((s: unknown): s is string => typeof s === 'string')
+          .map((s: string) => s.trim().slice(0, 48))
+          .filter(Boolean)
+          .slice(0, 12);
+        if (cleanSkills.length > 0) patch.skills = cleanSkills;
+      }
+      if (typeof body.aadhaarLast4 === 'string' && body.aadhaarLast4.trim()) {
+        if (!/^[0-9]{4}$/.test(body.aadhaarLast4.trim())) {
+          return res.status(400).json({ error: 'Aadhaar last 4 digits must be exactly 4 numbers.' });
+        }
+        patch.aadhaarLast4 = body.aadhaarLast4.trim();
       }
       if (Object.keys(patch).length === 0) {
         return res.status(400).json({ error: 'No worker updates provided.' });
@@ -1818,7 +2218,7 @@ async function startServer() {
         actorRole: 'admin',
         entityType: 'worker',
         entityId: workerId,
-        summary: `Admin updated worker ${updated.fullName}: ${JSON.stringify(patch)}.`,
+        summary: `Admin updated worker ${updated.fullName} (UPI ${updated.upiId}).`,
       });
       return res.json(updated);
     } catch (error: any) {
@@ -1846,6 +2246,58 @@ async function startServer() {
       return res.json(updated);
     } catch (error: any) {
       return res.status(500).json({ error: error.message || 'Failed to update escrow entry.' });
+    }
+  });
+
+  app.patch('/api/admin/worksites/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const worksiteId = Number(req.params.id);
+      if (!Number.isInteger(worksiteId) || worksiteId <= 0) {
+        return res.status(400).json({ error: 'Invalid worksite ID.' });
+      }
+      const body = req.body ?? {};
+      const patch: {
+        businessName?: string;
+        gstNumber?: string;
+        siteManagerName?: string;
+        address?: string;
+        geofenceRadiusMeters?: number;
+      } = {};
+      if (typeof body.businessName === 'string' && body.businessName.trim()) {
+        patch.businessName = body.businessName.trim().slice(0, 140);
+      }
+      if (typeof body.gstNumber === 'string' && body.gstNumber.trim()) {
+        patch.gstNumber = body.gstNumber.trim().toUpperCase().slice(0, 48);
+      }
+      if (typeof body.siteManagerName === 'string' && body.siteManagerName.trim()) {
+        patch.siteManagerName = body.siteManagerName.trim().slice(0, 100);
+      }
+      if (typeof body.address === 'string' && body.address.trim()) {
+        patch.address = body.address.trim().slice(0, 260);
+      }
+      if (body.geofenceRadiusMeters !== undefined) {
+        const radius = Number(body.geofenceRadiusMeters);
+        if (!Number.isFinite(radius) || radius < 25 || radius > 2000) {
+          return res.status(400).json({ error: 'Geofence radius must be between 25m and 2000m.' });
+        }
+        patch.geofenceRadiusMeters = Math.round(radius);
+      }
+      if (Object.keys(patch).length === 0) {
+        return res.status(400).json({ error: 'No worksite updates provided.' });
+      }
+      const updated = await adminUpdateWorksiteDetails(worksiteId, patch);
+      if (!updated) return res.status(404).json({ error: 'Worksite / shop not found.' });
+      captureEvent(req, {
+        category: 'admin',
+        eventType: 'admin_worksite_updated',
+        actorRole: 'admin',
+        entityType: 'worksite',
+        entityId: worksiteId,
+        summary: `Admin updated shop/worksite "${updated.businessName}" (GST/Proof: ${updated.gstNumber}).`,
+      });
+      return res.json(updated);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || 'Failed to update worksite details.' });
     }
   });
 
@@ -2034,7 +2486,7 @@ async function startServer() {
         adminWss.handleUpgrade(request, socket, head, (ws) => {
           adminWss.emit('connection', ws, request);
         });
-      } else {
+      } else if (request.headers['sec-websocket-protocol'] !== 'vite-hmr') {
         socket.destroy();
       }
     } catch {
@@ -2213,7 +2665,11 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

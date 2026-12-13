@@ -499,6 +499,47 @@ export function localUpdateUserRole(
   return user;
 }
 
+export function localDeleteUserAccountData(uid: string): { deleted: boolean } {
+  const state = loadStore();
+  const ownedShiftIds = new Set(
+    state.shifts.filter((s) => s.employerUid === uid).map((s) => s.id)
+  );
+  const ownedWorkerIds = new Set(
+    state.workerProfiles.filter((w) => w.userUid === uid).map((w) => w.id)
+  );
+
+  state.users = state.users.filter((u) => u.uid !== uid);
+  state.ekycVerifications = state.ekycVerifications.filter((e) => e.userUid !== uid);
+  state.workerProfiles = state.workerProfiles.filter((w) => w.userUid !== uid);
+  state.worksites = state.worksites.filter((w) => w.ownerUid !== uid);
+  state.shifts = state.shifts.filter((s) => s.employerUid !== uid);
+  state.shiftAssignments = state.shiftAssignments.filter(
+    (a) => !ownedShiftIds.has(a.shiftId) && !ownedWorkerIds.has(a.workerId)
+  );
+  state.escrowLedger = state.escrowLedger.filter((e) => e.employerUid !== uid);
+  state.chatMessages = state.chatMessages.filter((c) => c.userUid !== uid);
+  state.briefingVideos = state.briefingVideos.filter((b) => b.userUid !== uid);
+  state.jobListings = state.jobListings.filter((j) => j.employerUid !== uid);
+  state.jobApplications = state.jobApplications.filter((a) => a.applicantUid !== uid);
+  state.employerSubscriptions = state.employerSubscriptions.filter(
+    (s) => s.employerUid !== uid
+  );
+  state.rewardRedemptions = state.rewardRedemptions.filter((r) => r.userUid !== uid);
+  state.advanceRequests = state.advanceRequests.filter(
+    (r) => r.workerUid !== uid && r.employerUid !== uid
+  );
+  state.workTrainingMaterials = state.workTrainingMaterials.filter(
+    (m) => m.employerUid !== uid
+  );
+  state.workReviews = state.workReviews.filter(
+    (r) => r.reviewerUid !== uid && r.targetUid !== uid
+  );
+  state.activityLogs = state.activityLogs.filter((l) => l.actorUid !== uid);
+
+  persistStore(state);
+  return { deleted: true };
+}
+
 export function localEnsureWorkspaceSeeded(userUid: string, displayName: string): void {
   const state = loadStore();
   let dirty = false;
@@ -2685,6 +2726,17 @@ export function localAdminModerateJob(
     isVerified?: boolean;
     isBoosted?: boolean;
     category?: string;
+    title?: string;
+    companyName?: string;
+    city?: string;
+    locality?: string;
+    salaryMinInr?: number;
+    salaryMaxInr?: number;
+    positions?: number;
+    address?: string;
+    hrName?: string;
+    hrPhone?: string;
+    shiftTiming?: string;
   }
 ) {
   const state = loadStore();
@@ -2695,6 +2747,35 @@ export function localAdminModerateJob(
   if (typeof patch.isBoosted === 'boolean') job.isBoosted = patch.isBoosted;
   if (typeof patch.category === 'string' && patch.category.trim()) {
     job.category = patch.category.trim();
+  }
+  if (typeof patch.title === 'string' && patch.title.trim()) job.title = patch.title.trim();
+  if (typeof patch.companyName === 'string' && patch.companyName.trim()) {
+    job.companyName = patch.companyName.trim();
+  }
+  if (typeof patch.city === 'string' && patch.city.trim()) job.city = patch.city.trim();
+  if (typeof patch.locality === 'string' && patch.locality.trim()) {
+    job.locality = patch.locality.trim();
+  }
+  if (typeof patch.salaryMinInr === 'number' && Number.isFinite(patch.salaryMinInr)) {
+    job.salaryMinInr = Math.max(100, Math.round(patch.salaryMinInr));
+  }
+  if (typeof patch.salaryMaxInr === 'number' && Number.isFinite(patch.salaryMaxInr)) {
+    job.salaryMaxInr = Math.max(job.salaryMinInr, Math.round(patch.salaryMaxInr));
+  }
+  if (typeof patch.positions === 'number' && Number.isFinite(patch.positions)) {
+    job.positions = Math.max(1, Math.round(patch.positions));
+  }
+  if (typeof patch.address === 'string' && patch.address.trim()) {
+    job.address = patch.address.trim();
+  }
+  if (typeof patch.hrName === 'string' && patch.hrName.trim()) {
+    job.hrName = patch.hrName.trim();
+  }
+  if (typeof patch.hrPhone === 'string' && patch.hrPhone.trim()) {
+    job.hrPhone = patch.hrPhone.trim();
+  }
+  if (typeof patch.shiftTiming === 'string' && patch.shiftTiming.trim()) {
+    job.shiftTiming = patch.shiftTiming.trim();
   }
   persistStore(state);
   return job;
@@ -2732,17 +2813,161 @@ export function localAdminSetEkycStatus(userUid: string, status: 'verified' | 'p
   return record;
 }
 
+export function localAdminUpdateEkycDetails(
+  userUid: string,
+  patch: {
+    fullName?: string;
+    panHolderName?: string;
+    panMasked?: string;
+    bankAccountHolderName?: string;
+    bankAccountMasked?: string;
+    bankIfsc?: string;
+    bankName?: string;
+    bankAccountType?: string;
+    upiId?: string;
+    aadhaarBankLinked?: boolean;
+    overallStatus?: 'verified' | 'pending';
+  }
+) {
+  const state = loadStore();
+  const record = (state.ekycVerifications ?? []).find((k) => k.userUid === userUid);
+  if (!record) return null;
+  const now = nowIso();
+  if (patch.fullName !== undefined && patch.fullName.trim()) record.fullName = patch.fullName.trim();
+  if (patch.panHolderName !== undefined) record.panHolderName = patch.panHolderName.trim();
+  if (patch.panMasked !== undefined) record.panMasked = patch.panMasked.trim().toUpperCase();
+  if (patch.bankAccountHolderName !== undefined) {
+    record.bankAccountHolderName = patch.bankAccountHolderName.trim();
+  }
+  if (patch.bankAccountMasked !== undefined) {
+    record.bankAccountMasked = patch.bankAccountMasked.trim();
+  }
+  if (patch.bankIfsc !== undefined) {
+    record.bankIfsc = patch.bankIfsc.trim().toUpperCase();
+    record.bankVerified = Boolean(record.bankIfsc);
+  }
+  if (patch.bankName !== undefined) record.bankName = patch.bankName.trim();
+  if (patch.bankAccountType !== undefined) record.bankAccountType = patch.bankAccountType.trim();
+  if (patch.upiId !== undefined) {
+    record.upiId = patch.upiId.trim().toLowerCase();
+    record.upiVerified = Boolean(record.upiId);
+  }
+  if (typeof patch.aadhaarBankLinked === 'boolean') {
+    record.aadhaarBankLinked = patch.aadhaarBankLinked;
+  }
+  if (patch.overallStatus) {
+    record.overallStatus = patch.overallStatus;
+    const isVerified = patch.overallStatus === 'verified';
+    record.aadhaarVerified = isVerified;
+    record.panVerified = isVerified;
+    record.faceVerified = isVerified;
+    record.verifiedAt = isVerified ? now : null;
+  }
+  record.updatedAt = now;
+  const worker = state.workerProfiles.find((w) => w.userUid === userUid);
+  if (worker) {
+    if (patch.upiId !== undefined && patch.upiId.trim()) worker.upiId = patch.upiId.trim().toLowerCase();
+    if (patch.overallStatus) worker.kycStatus = patch.overallStatus;
+  }
+  persistStore(state);
+  return record;
+}
+
 export function localAdminUpdateWorkerVerification(
   workerId: number,
-  patch: { kycStatus?: 'verified' | 'pending'; isTopPro?: boolean }
+  patch: {
+    kycStatus?: 'verified' | 'pending';
+    isTopPro?: boolean;
+    fullName?: string;
+    phone?: string;
+    upiId?: string;
+    baseArea?: string;
+    skills?: string[];
+    aadhaarLast4?: string;
+  }
 ) {
   const state = loadStore();
   const worker = state.workerProfiles.find((w) => w.id === workerId);
   if (!worker) return null;
   if (patch.kycStatus) worker.kycStatus = patch.kycStatus;
   if (typeof patch.isTopPro === 'boolean') worker.isTopPro = patch.isTopPro;
+  if (typeof patch.fullName === 'string' && patch.fullName.trim()) {
+    worker.fullName = patch.fullName.trim();
+  }
+  if (typeof patch.phone === 'string' && patch.phone.trim()) worker.phone = patch.phone.trim();
+  if (typeof patch.upiId === 'string' && patch.upiId.trim()) {
+    worker.upiId = patch.upiId.trim().toLowerCase();
+  }
+  if (typeof patch.baseArea === 'string' && patch.baseArea.trim()) {
+    worker.baseArea = patch.baseArea.trim();
+  }
+  if (Array.isArray(patch.skills) && patch.skills.length > 0) {
+    worker.skills = patch.skills.map((s) => s.trim()).filter(Boolean).slice(0, 12);
+  }
+  if (typeof patch.aadhaarLast4 === 'string' && /^[0-9]{4}$/.test(patch.aadhaarLast4.trim())) {
+    worker.aadhaarLast4 = patch.aadhaarLast4.trim();
+  }
   persistStore(state);
   return worker;
+}
+
+export function localAdminUpdateUserDetails(
+  uid: string,
+  patch: {
+    displayName?: string;
+    phone?: string | null;
+    activeRole?: 'employer' | 'worker';
+  }
+) {
+  const state = loadStore();
+  const user = state.users.find((u) => u.uid === uid);
+  if (!user) return null;
+  if (typeof patch.displayName === 'string' && patch.displayName.trim()) {
+    user.displayName = patch.displayName.trim();
+  }
+  if (patch.phone !== undefined) {
+    user.phone = patch.phone ? patch.phone.trim() : null;
+  }
+  if (patch.activeRole === 'employer' || patch.activeRole === 'worker') {
+    user.activeRole = patch.activeRole;
+  }
+  persistStore(state);
+  return user;
+}
+
+export function localAdminUpdateWorksiteDetails(
+  worksiteId: number,
+  patch: {
+    businessName?: string;
+    gstNumber?: string;
+    siteManagerName?: string;
+    address?: string;
+    geofenceRadiusMeters?: number;
+  }
+) {
+  const state = loadStore();
+  const site = state.worksites.find((s) => s.id === worksiteId);
+  if (!site) return null;
+  if (typeof patch.businessName === 'string' && patch.businessName.trim()) {
+    site.businessName = patch.businessName.trim();
+  }
+  if (typeof patch.gstNumber === 'string' && patch.gstNumber.trim()) {
+    site.gstNumber = patch.gstNumber.trim().toUpperCase();
+  }
+  if (typeof patch.siteManagerName === 'string' && patch.siteManagerName.trim()) {
+    site.siteManagerName = patch.siteManagerName.trim();
+  }
+  if (typeof patch.address === 'string' && patch.address.trim()) {
+    site.address = patch.address.trim();
+  }
+  if (
+    typeof patch.geofenceRadiusMeters === 'number' &&
+    Number.isFinite(patch.geofenceRadiusMeters)
+  ) {
+    site.geofenceRadiusMeters = Math.max(25, Math.min(2000, Math.round(patch.geofenceRadiusMeters)));
+  }
+  persistStore(state);
+  return site;
 }
 
 export function localAdminUpdateEscrowStatus(

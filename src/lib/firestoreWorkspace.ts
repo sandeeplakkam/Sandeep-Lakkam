@@ -175,6 +175,20 @@ export async function deleteWorkspaceRecord(recordId: string): Promise<void> {
   }
 }
 
+export async function deleteAllMyWorkspaceRecords(): Promise<number> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return 0;
+  const path = 'workspaceRecords';
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(100));
+    const snap = await getDocs(q);
+    await Promise.all(snap.docs.map((d) => deleteDoc(doc(db, 'workspaceRecords', d.id))));
+    return snap.docs.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function getMyLaborComplianceConsent(): Promise<FirestoreLaborConsent | null> {
   const uid = auth.currentUser?.uid;
   if (!uid || !VALID_ID_REGEX.test(uid)) return null;

@@ -486,6 +486,34 @@ export interface AdminShiftSummary {
   createdAt: string;
 }
 
+export interface PlatformBankGstConfig {
+  companyLegalName: string;
+  tradeName: string;
+  gstin: string;
+  panNumber: string;
+  tanNumber: string;
+  cinOrUdyam: string;
+  registeredAddress: string;
+  stateName: string;
+  stateCode: string;
+  gstRatePct: number;
+  platformCommissionPct: number;
+  bankAccountHolderName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  bankName: string;
+  bankBranch: string;
+  bankAccountType: 'Current' | 'Escrow Nodal' | 'Savings';
+  platformUpiId: string;
+  escrowPartnerName: string;
+  invoicePrefix: string;
+  supportEmail: string;
+  supportPhone: string;
+  emergencyHelpline: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface AdminOverviewData {
   metrics: {
     totalUsers: number;
@@ -537,5 +565,6 @@ export interface AdminOverviewData {
   rewardRedemptions?: RewardRedemptionRecord[];
   trainingMaterials?: WorkTrainingMaterialRecord[];
   advanceRequests?: AdvanceRequestRecord[];
+  platformSettings?: PlatformBankGstConfig;
 }
 

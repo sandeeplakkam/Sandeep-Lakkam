@@ -1,6 +1,15 @@
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+
+// Register PWA service worker for offline shell & Play Store TWA / iOS Home Screen installability
+const isCapacitorNative = Boolean(
+  (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+);
+if (!isCapacitorNative && 'serviceWorker' in navigator) {
+  registerSW({ immediate: true });
+}
 
 // Tier 1 Google Maps Platform Demo Key Quota Defense (module root before React render)
 (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {

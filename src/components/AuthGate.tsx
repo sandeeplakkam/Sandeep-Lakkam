@@ -45,6 +45,7 @@ import { LegalComplianceModal, type LegalTab } from './LegalComplianceModal.tsx'
 import { OnboardingVideoReels } from './OnboardingVideoReels.tsx';
 import { WorkerExplainerVideos } from './WorkerExplainerVideos.tsx';
 import { DailyJobsLogo } from './DailyJobsLogo.tsx';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { SUPPORTED_LANGUAGES, useI18n } from '../lib/i18n.tsx';
 import { LanguageAccessibilityControl } from './LanguageAccessibilityControl.tsx';
 import { HowItWorksPictureStrip } from './VisualDescriptionStory.tsx';
@@ -331,21 +332,30 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               {t.landingForEmployers}
             </a>
             <a
+              href="#explainer-videos"
+              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              Videos
+            </a>
+            <a
               href="#workforce-gallery"
               className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
             >
               {t.landingGallery}
             </a>
           </nav>
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={signingIn}
-            className="inline-flex items-center justify-center gap-2.5 px-4 py-2 text-sm font-medium text-[#3C4043] bg-white hover:bg-[#F8FAFD] border border-[#DADCE0] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer shadow-xs"
-          >
-            <GoogleGIcon />
-            <span>{signingIn ? t.signingIn : t.signInGoogle}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={signingIn}
+              className="inline-flex items-center justify-center gap-2.5 px-4 py-2 text-sm font-medium text-[#3C4043] bg-white hover:bg-[#F8FAFD] border border-[#DADCE0] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer shadow-xs"
+            >
+              <GoogleGIcon />
+              <span>{signingIn ? t.signingIn : t.signInGoogle}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -475,6 +485,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </button>
           </div>
         </section>
+
+        {/* 16-Second Official English & Hindi Worker Explainer Videos (Prominent Top Placement) */}
+        <WorkerExplainerVideos
+          onCtaClick={() => {
+            setPortalChoice('worker');
+            setAuthMethod('phone');
+            document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          ctaLabel="Join with Mobile OTP"
+        />
 
         <div id="overview" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         <div className="lg:col-span-6 flex flex-col justify-between gap-6">
@@ -874,16 +894,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         </div>
         </div>
 
-        {/* 16-Second Official English & Hindi Worker Explainer Videos */}
-        <WorkerExplainerVideos
-          onCtaClick={() => {
-            setPortalChoice('worker');
-            setAuthMethod('phone');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          ctaLabel="Join with Mobile OTP"
-        />
-
         {/* 4 Clear Self-Explanatory Pictures — Understand DailyJobs Without Reading */}
         <HowItWorksPictureStrip />
 
@@ -1240,6 +1250,22 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             >
               India Compliance Guide
             </button>
+            <a
+              href="/privacy-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-emerald-700 underline-offset-2 hover:underline"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="/account-deletion"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-red-700 underline-offset-2 hover:underline"
+            >
+              Account Deletion
+            </a>
           </div>
         </div>
       </footer>

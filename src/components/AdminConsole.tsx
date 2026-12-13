@@ -6,7 +6,9 @@ import {
   Check,
   Download,
   IndianRupee,
+  Landmark,
   LayoutDashboard,
+  Pencil,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -16,6 +18,8 @@ import {
 } from 'lucide-react';
 import { apiFetch, getFreshIdToken } from '../lib/apiClient.ts';
 import { JOB_CATEGORY_GROUPS, getCategoryGroupId } from '../lib/jobSearchSuggestions.ts';
+import { AdminBankGstPanel } from './AdminBankGstPanel.tsx';
+import { AdminEditRecordModal, type AdminEditTarget } from './AdminEditRecordModal.tsx';
 import type {
   ActivityLogCategory,
   ActivityLogRecord,
@@ -25,6 +29,7 @@ import type {
 
 export type AdminSection =
   | 'overview'
+  | 'bank_gst'
   | 'activity'
   | 'jobs'
   | 'ekyc'
@@ -52,6 +57,13 @@ const SECTION_META: {
     breadcrumb: 'Overview',
     description: 'Platform-wide job supply, eKYC compliance, small shop onboarding, and escrow settlement.',
     icon: LayoutDashboard,
+  },
+  {
+    id: 'bank_gst',
+    label: 'Bank & GST',
+    breadcrumb: 'Bank & GST Settings',
+    description: 'Update company GSTIN, PAN, TAN, nodal/escrow bank account, IFSC, platform UPI, commission %, and support details.',
+    icon: Landmark,
   },
   {
     id: 'activity',
@@ -148,6 +160,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [shopSearch, setShopSearch] = useState('');
   const [escrowFilter, setEscrowFilter] = useState<'all' | 'locked' | 'released' | 'refunded'>('all');
   const [previewSelfie, setPreviewSelfie] = useState<{ name: string; url: string } | null>(null);
+  const [editTarget, setEditTarget] = useState<AdminEditTarget | null>(null);
 
   const [liveEvents, setLiveEvents] = useState<ActivityLogRecord[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
@@ -427,6 +440,32 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         u.applicationsCount,
         u.worksitesCount,
       ]);
+    } else if (activeSection === 'bank_gst' && data.platformSettings) {
+      const s = data.platformSettings;
+      filename = 'daily-jobs-bank-gst-config.csv';
+      headers = ['Field', 'Value'];
+      rows = [
+        ['Company Legal Name', s.companyLegalName],
+        ['Trade Name', s.tradeName],
+        ['GSTIN', s.gstin],
+        ['PAN', s.panNumber],
+        ['TAN', s.tanNumber],
+        ['CIN / Udyam', s.cinOrUdyam],
+        ['State', `${s.stateName} (${s.stateCode})`],
+        ['GST Rate %', s.gstRatePct],
+        ['Platform Commission %', s.platformCommissionPct],
+        ['Bank Account Holder', s.bankAccountHolderName],
+        ['Bank Account Number', s.bankAccountNumber],
+        ['Bank IFSC', s.bankIfsc],
+        ['Bank Name', s.bankName],
+        ['Bank Branch', s.bankBranch],
+        ['Account Type', s.bankAccountType],
+        ['Platform UPI ID', s.platformUpiId],
+        ['Escrow Partner', s.escrowPartnerName],
+        ['Invoice Prefix', s.invoicePrefix],
+        ['Support Email', s.supportEmail],
+        ['Support Phone', s.supportPhone],
+      ];
     } else {
       filename = 'daily-jobs-listings.csv';
       headers = ['ID', 'Title', 'Company', 'Category', 'City', 'Job Type', 'Min INR', 'Max INR', 'Period', 'Status', 'Verified', 'Applicants'];
@@ -750,6 +789,32 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         </div>
                       </div>
                     </div>
+
+                    {/* Platform Bank, GST & Billing Quick Card */}
+                    {data.platformSettings && (
+                      <div className="border border-slate-200 rounded-lg p-4 bg-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                            <Landmark className="w-4 h-4 text-slate-700 shrink-0" aria-hidden="true" />
+                            <span>Platform Bank, Escrow UPI &amp; GST Registration</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-mono tabular-nums">
+                            <span>GSTIN: <strong className="text-slate-900">{data.platformSettings.gstin || 'Not set'}</strong></span>
+                            <span>IFSC: <strong className="text-slate-900">{data.platformSettings.bankIfsc || 'Not set'}</strong></span>
+                            <span>UPI: <strong className="text-slate-900">{data.platformSettings.platformUpiId || 'Not set'}</strong></span>
+                            <span>GST {data.platformSettings.gstRatePct}% · Fee {data.platformSettings.platformCommissionPct}%</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onChangeSection('bank_gst')}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Update Bank &amp; GST</span>
+                        </button>
+                      </div>
+                    )}
 
                     {/* Real-Time Captured Activity Strip */}
                     <section className="space-y-2.5">
@@ -1186,6 +1251,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                         <button
                                           type="button"
                                           disabled={isBusy}
+                                          onClick={() => setEditTarget({ type: 'job', record: job })}
+                                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-700 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 rounded cursor-pointer"
+                                        >
+                                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                                          <span>Edit</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
                                           onClick={() =>
                                             handleModerateJob(
                                               job,
@@ -1344,25 +1418,36 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                       </span>
                                     </td>
                                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                      {rec.overallStatus === 'verified' ? (
+                                      <div className="inline-flex items-center gap-1.5">
                                         <button
                                           type="button"
                                           disabled={isBusy}
-                                          onClick={() => handleSetEkycStatus(rec.userUid, rec.fullName, 'pending')}
-                                          className="px-2.5 py-1 text-[11px] font-medium text-amber-800 border border-amber-300 hover:bg-amber-50 rounded cursor-pointer"
+                                          onClick={() => setEditTarget({ type: 'ekyc', record: rec })}
+                                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-700 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 rounded cursor-pointer"
                                         >
-                                          Flag / Revoke
+                                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                                          <span>Edit Bank/eKYC</span>
                                         </button>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          disabled={isBusy}
-                                          onClick={() => handleSetEkycStatus(rec.userUid, rec.fullName, 'verified')}
-                                          className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer"
-                                        >
-                                          Approve eKYC
-                                        </button>
-                                      )}
+                                        {rec.overallStatus === 'verified' ? (
+                                          <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => handleSetEkycStatus(rec.userUid, rec.fullName, 'pending')}
+                                            className="px-2.5 py-1 text-[11px] font-medium text-amber-800 border border-amber-300 hover:bg-amber-50 rounded cursor-pointer"
+                                          >
+                                            Flag / Revoke
+                                          </button>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => handleSetEkycStatus(rec.userUid, rec.fullName, 'verified')}
+                                            className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer"
+                                          >
+                                            Approve eKYC
+                                          </button>
+                                        )}
+                                      </div>
                                     </td>
                                   </tr>
                                 );
@@ -1431,6 +1516,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   </td>
                                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => setEditTarget({ type: 'worker', record: worker })}
+                                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-700 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 rounded cursor-pointer"
+                                      >
+                                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                                        <span>Edit</span>
+                                      </button>
                                       <button
                                         type="button"
                                         disabled={isBusy}
@@ -1565,20 +1659,31 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                     {formatShortDate(u.createdAt)}
                                   </td>
                                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() =>
-                                        handleUpdateUserRole(
-                                          u.uid,
-                                          u.displayName,
-                                          u.activeRole === 'employer' ? 'worker' : 'employer'
-                                        )
-                                      }
-                                      className="px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-200 hover:bg-slate-100 rounded cursor-pointer"
-                                    >
-                                      Set {u.activeRole === 'employer' ? 'Employee' : 'Employer'}
-                                    </button>
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => setEditTarget({ type: 'user', record: u })}
+                                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-700 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 rounded cursor-pointer"
+                                      >
+                                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          handleUpdateUserRole(
+                                            u.uid,
+                                            u.displayName,
+                                            u.activeRole === 'employer' ? 'worker' : 'employer'
+                                          )
+                                        }
+                                        className="px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-200 hover:bg-slate-100 rounded cursor-pointer"
+                                      >
+                                        Set {u.activeRole === 'employer' ? 'Employee' : 'Employer'}
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -1674,14 +1779,25 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                         </button>
                                       </div>
                                     ) : (
-                                      <button
-                                        type="button"
-                                        disabled={isBusy}
-                                        onClick={() => setConfirmDeleteKey(`site-${site.id}`)}
-                                        className="px-2.5 py-1 text-[11px] font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded cursor-pointer"
-                                      >
-                                        Remove
-                                      </button>
+                                      <div className="inline-flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => setEditTarget({ type: 'worksite', record: site })}
+                                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-700 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 rounded cursor-pointer"
+                                        >
+                                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                                          <span>Edit GST/Shop</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => setConfirmDeleteKey(`site-${site.id}`)}
+                                          className="px-2.5 py-1 text-[11px] font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded cursor-pointer"
+                                        >
+                                          Remove
+                                        </button>
+                                      </div>
                                     )}
                                   </td>
                                 </tr>
@@ -1835,11 +1951,33 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </div>
                   </div>
                 )}
+                {/* 7. BANK & GST SETTINGS */}
+                {activeSection === 'bank_gst' && (
+                  <AdminBankGstPanel
+                    settings={data.platformSettings}
+                    onSaved={async () => {
+                      await loadOverview(true);
+                    }}
+                    onNotify={onNotify}
+                  />
+                )}
               </>
             ) : null}
           </div>
         </div>
       </div>
+
+      {/* Unified Admin Record Editor Modal */}
+      <AdminEditRecordModal
+        target={editTarget}
+        categories={JOB_CATEGORY_GROUPS.flatMap((g) => g.categories)}
+        onClose={() => setEditTarget(null)}
+        onSaved={async (message) => {
+          onNotify(message, 'success');
+          await loadOverview(true);
+          await onWorkspaceRefresh();
+        }}
+      />
 
       {/* Selfie Preview Lightbox */}
       {previewSelfie && (

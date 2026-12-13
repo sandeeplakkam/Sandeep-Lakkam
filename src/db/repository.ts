@@ -7,8 +7,11 @@ import {
   localAdminDeleteWorksite,
   localAdminModerateJob,
   localAdminSetEkycStatus,
+  localAdminUpdateEkycDetails,
   localAdminUpdateEscrowStatus,
+  localAdminUpdateUserDetails,
   localAdminUpdateWorkerVerification,
+  localAdminUpdateWorksiteDetails,
   localApplyToJob,
   localBookMicroSlot,
   localBoostJobListing,
@@ -18,6 +21,7 @@ import {
   localCreateJobListing,
   localCreateShiftWithEscrowAndBroadcast,
   localCreateWorksite,
+  localDeleteUserAccountData,
   localEnsureWorkspaceSeeded,
   localGetAdminOverview,
   localGetEkycVerification,
@@ -110,6 +114,25 @@ function wrapDbError(context: string, error: unknown): never {
   throw new Error(`Unable to complete ${context}. Please try again.`, {
     cause: error,
   });
+}
+
+export async function deleteUserAccountData(uid: string): Promise<{ deleted: boolean }> {
+  if (!isPostgresConfigured()) {
+    return localDeleteUserAccountData(uid);
+  }
+  try {
+    await db.delete(ekycVerifications).where(eq(ekycVerifications.userUid, uid));
+    await db.delete(chatMessages).where(eq(chatMessages.userUid, uid));
+    await db.delete(briefingVideos).where(eq(briefingVideos.userUid, uid));
+    await db.delete(jobApplications).where(eq(jobApplications.applicantUid, uid));
+    await db.delete(rewardRedemptions).where(eq(rewardRedemptions.userUid, uid));
+    await db.delete(employerSubscriptions).where(eq(employerSubscriptions.employerUid, uid));
+    await db.delete(workerProfiles).where(eq(workerProfiles.userUid, uid));
+    await db.delete(users).where(eq(users.uid, uid));
+    return { deleted: true };
+  } catch (error) {
+    wrapDbError('delete user account data', error);
+  }
 }
 
 export async function getOrCreateUser(params: {
@@ -2843,6 +2866,17 @@ export async function adminModerateJob(
     isVerified?: boolean;
     isBoosted?: boolean;
     category?: string;
+    title?: string;
+    companyName?: string;
+    city?: string;
+    locality?: string;
+    salaryMinInr?: number;
+    salaryMaxInr?: number;
+    positions?: number;
+    address?: string;
+    hrName?: string;
+    hrPhone?: string;
+    shiftTiming?: string;
   }
 ) {
   if (!isPostgresConfigured()) {
@@ -2855,6 +2889,39 @@ export async function adminModerateJob(
     if (typeof patch.isBoosted === 'boolean') updatePayload.isBoosted = patch.isBoosted;
     if (typeof patch.category === 'string' && patch.category.trim()) {
       updatePayload.category = patch.category.trim();
+    }
+    if (typeof patch.title === 'string' && patch.title.trim()) {
+      updatePayload.title = patch.title.trim();
+    }
+    if (typeof patch.companyName === 'string' && patch.companyName.trim()) {
+      updatePayload.companyName = patch.companyName.trim();
+    }
+    if (typeof patch.city === 'string' && patch.city.trim()) {
+      updatePayload.city = patch.city.trim();
+    }
+    if (typeof patch.locality === 'string' && patch.locality.trim()) {
+      updatePayload.locality = patch.locality.trim();
+    }
+    if (typeof patch.salaryMinInr === 'number' && Number.isFinite(patch.salaryMinInr)) {
+      updatePayload.salaryMinInr = Math.max(100, Math.round(patch.salaryMinInr));
+    }
+    if (typeof patch.salaryMaxInr === 'number' && Number.isFinite(patch.salaryMaxInr)) {
+      updatePayload.salaryMaxInr = Math.max(100, Math.round(patch.salaryMaxInr));
+    }
+    if (typeof patch.positions === 'number' && Number.isFinite(patch.positions)) {
+      updatePayload.positions = Math.max(1, Math.round(patch.positions));
+    }
+    if (typeof patch.address === 'string' && patch.address.trim()) {
+      updatePayload.address = patch.address.trim();
+    }
+    if (typeof patch.hrName === 'string' && patch.hrName.trim()) {
+      updatePayload.hrName = patch.hrName.trim();
+    }
+    if (typeof patch.hrPhone === 'string' && patch.hrPhone.trim()) {
+      updatePayload.hrPhone = patch.hrPhone.trim();
+    }
+    if (typeof patch.shiftTiming === 'string' && patch.shiftTiming.trim()) {
+      updatePayload.shiftTiming = patch.shiftTiming.trim();
     }
     if (Object.keys(updatePayload).length === 0) return null;
     const [updated] = await db
@@ -2923,9 +2990,109 @@ export async function adminSetEkycStatus(userUid: string, status: 'verified' | '
   }
 }
 
+export async function adminUpdateEkycDetails(
+  userUid: string,
+  patch: {
+    fullName?: string;
+    panHolderName?: string;
+    panMasked?: string;
+    bankAccountHolderName?: string;
+    bankAccountMasked?: string;
+    bankIfsc?: string;
+    bankName?: string;
+    bankAccountType?: string;
+    upiId?: string;
+    aadhaarBankLinked?: boolean;
+    overallStatus?: 'verified' | 'pending';
+  }
+) {
+  if (!isPostgresConfigured()) {
+    return localAdminUpdateEkycDetails(userUid, patch);
+  }
+  try {
+    const now = new Date();
+    const updatePayload: Partial<typeof ekycVerifications.$inferInsert> = {
+      updatedAt: now,
+    };
+    if (patch.fullName !== undefined && patch.fullName.trim()) {
+      updatePayload.fullName = patch.fullName.trim();
+    }
+    if (patch.panHolderName !== undefined) {
+      updatePayload.panHolderName = patch.panHolderName.trim();
+    }
+    if (patch.panMasked !== undefined) {
+      updatePayload.panMasked = patch.panMasked.trim().toUpperCase();
+    }
+    if (patch.bankAccountHolderName !== undefined) {
+      updatePayload.bankAccountHolderName = patch.bankAccountHolderName.trim();
+    }
+    if (patch.bankAccountMasked !== undefined) {
+      updatePayload.bankAccountMasked = patch.bankAccountMasked.trim();
+    }
+    if (patch.bankIfsc !== undefined) {
+      const cleanIfsc = patch.bankIfsc.trim().toUpperCase();
+      updatePayload.bankIfsc = cleanIfsc;
+      updatePayload.bankVerified = Boolean(cleanIfsc);
+    }
+    if (patch.bankName !== undefined) updatePayload.bankName = patch.bankName.trim();
+    if (patch.bankAccountType !== undefined) {
+      updatePayload.bankAccountType = patch.bankAccountType.trim();
+    }
+    if (patch.upiId !== undefined) {
+      const cleanUpi = patch.upiId.trim().toLowerCase();
+      updatePayload.upiId = cleanUpi;
+      updatePayload.upiVerified = Boolean(cleanUpi);
+    }
+    if (typeof patch.aadhaarBankLinked === 'boolean') {
+      updatePayload.aadhaarBankLinked = patch.aadhaarBankLinked;
+    }
+    if (patch.overallStatus) {
+      const isVerified = patch.overallStatus === 'verified';
+      updatePayload.overallStatus = patch.overallStatus;
+      updatePayload.aadhaarVerified = isVerified;
+      updatePayload.panVerified = isVerified;
+      updatePayload.faceVerified = isVerified;
+      updatePayload.verifiedAt = isVerified ? now : null;
+    }
+
+    const [updated] = await db
+      .update(ekycVerifications)
+      .set(updatePayload)
+      .where(eq(ekycVerifications.userUid, userUid))
+      .returning();
+    if (!updated) return null;
+
+    if (patch.upiId !== undefined || patch.overallStatus) {
+      const workerPatch: Partial<typeof workerProfiles.$inferInsert> = {};
+      if (patch.upiId !== undefined && patch.upiId.trim()) {
+        workerPatch.upiId = patch.upiId.trim().toLowerCase();
+      }
+      if (patch.overallStatus) workerPatch.kycStatus = patch.overallStatus;
+      if (Object.keys(workerPatch).length > 0) {
+        await db
+          .update(workerProfiles)
+          .set(workerPatch)
+          .where(eq(workerProfiles.userUid, userUid));
+      }
+    }
+    return updated;
+  } catch (error) {
+    wrapDbError('admin eKYC details update', error);
+  }
+}
+
 export async function adminUpdateWorkerVerification(
   workerId: number,
-  patch: { kycStatus?: 'verified' | 'pending'; isTopPro?: boolean }
+  patch: {
+    kycStatus?: 'verified' | 'pending';
+    isTopPro?: boolean;
+    fullName?: string;
+    phone?: string;
+    upiId?: string;
+    baseArea?: string;
+    skills?: string[];
+    aadhaarLast4?: string;
+  }
 ) {
   if (!isPostgresConfigured()) {
     return localAdminUpdateWorkerVerification(workerId, patch);
@@ -2934,6 +3101,24 @@ export async function adminUpdateWorkerVerification(
     const updatePayload: Partial<typeof workerProfiles.$inferInsert> = {};
     if (patch.kycStatus) updatePayload.kycStatus = patch.kycStatus;
     if (typeof patch.isTopPro === 'boolean') updatePayload.isTopPro = patch.isTopPro;
+    if (typeof patch.fullName === 'string' && patch.fullName.trim()) {
+      updatePayload.fullName = patch.fullName.trim();
+    }
+    if (typeof patch.phone === 'string' && patch.phone.trim()) {
+      updatePayload.phone = patch.phone.trim();
+    }
+    if (typeof patch.upiId === 'string' && patch.upiId.trim()) {
+      updatePayload.upiId = patch.upiId.trim().toLowerCase();
+    }
+    if (typeof patch.baseArea === 'string' && patch.baseArea.trim()) {
+      updatePayload.baseArea = patch.baseArea.trim();
+    }
+    if (Array.isArray(patch.skills) && patch.skills.length > 0) {
+      updatePayload.skills = patch.skills.map((s) => s.trim()).filter(Boolean).slice(0, 12);
+    }
+    if (typeof patch.aadhaarLast4 === 'string' && /^[0-9]{4}$/.test(patch.aadhaarLast4.trim())) {
+      updatePayload.aadhaarLast4 = patch.aadhaarLast4.trim();
+    }
     if (Object.keys(updatePayload).length === 0) return null;
     const [updated] = await db
       .update(workerProfiles)
@@ -2943,6 +3128,88 @@ export async function adminUpdateWorkerVerification(
     return updated ?? null;
   } catch (error) {
     wrapDbError('admin worker verification update', error);
+  }
+}
+
+export async function adminUpdateUserDetails(
+  uid: string,
+  patch: {
+    displayName?: string;
+    phone?: string | null;
+    activeRole?: 'employer' | 'worker';
+  }
+) {
+  if (!isPostgresConfigured()) {
+    return localAdminUpdateUserDetails(uid, patch);
+  }
+  try {
+    const updatePayload: Partial<typeof users.$inferInsert> = {};
+    if (typeof patch.displayName === 'string' && patch.displayName.trim()) {
+      updatePayload.displayName = patch.displayName.trim();
+    }
+    if (patch.phone !== undefined) {
+      updatePayload.phone = patch.phone ? patch.phone.trim() : null;
+    }
+    if (patch.activeRole === 'employer' || patch.activeRole === 'worker') {
+      updatePayload.activeRole = patch.activeRole;
+    }
+    if (Object.keys(updatePayload).length === 0) return null;
+    const [updated] = await db
+      .update(users)
+      .set(updatePayload)
+      .where(eq(users.uid, uid))
+      .returning();
+    return updated ?? null;
+  } catch (error) {
+    wrapDbError('admin user details update', error);
+  }
+}
+
+export async function adminUpdateWorksiteDetails(
+  worksiteId: number,
+  patch: {
+    businessName?: string;
+    gstNumber?: string;
+    siteManagerName?: string;
+    address?: string;
+    geofenceRadiusMeters?: number;
+  }
+) {
+  if (!isPostgresConfigured()) {
+    return localAdminUpdateWorksiteDetails(worksiteId, patch);
+  }
+  try {
+    const updatePayload: Partial<typeof worksites.$inferInsert> = {};
+    if (typeof patch.businessName === 'string' && patch.businessName.trim()) {
+      updatePayload.businessName = patch.businessName.trim();
+    }
+    if (typeof patch.gstNumber === 'string' && patch.gstNumber.trim()) {
+      updatePayload.gstNumber = patch.gstNumber.trim().toUpperCase();
+    }
+    if (typeof patch.siteManagerName === 'string' && patch.siteManagerName.trim()) {
+      updatePayload.siteManagerName = patch.siteManagerName.trim();
+    }
+    if (typeof patch.address === 'string' && patch.address.trim()) {
+      updatePayload.address = patch.address.trim();
+    }
+    if (
+      typeof patch.geofenceRadiusMeters === 'number' &&
+      Number.isFinite(patch.geofenceRadiusMeters)
+    ) {
+      updatePayload.geofenceRadiusMeters = Math.max(
+        25,
+        Math.min(2000, Math.round(patch.geofenceRadiusMeters))
+      );
+    }
+    if (Object.keys(updatePayload).length === 0) return null;
+    const [updated] = await db
+      .update(worksites)
+      .set(updatePayload)
+      .where(eq(worksites.id, worksiteId))
+      .returning();
+    return updated ?? null;
+  } catch (error) {
+    wrapDbError('admin worksite details update', error);
   }
 }
 

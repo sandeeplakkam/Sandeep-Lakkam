@@ -1,0 +1,22 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "REPLACE_WITH_APPLE_TEAM_ID.com.dailyjobs.india",
+        "paths": [
+          "/",
+          "/privacy-policy",
+          "/terms",
+          "/account-deletion",
+          "/*"
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": [
+      "REPLACE_WITH_APPLE_TEAM_ID.com.dailyjobs.india"
+    ]
+  }
+}

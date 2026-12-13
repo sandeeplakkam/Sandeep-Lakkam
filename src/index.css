@@ -189,3 +189,26 @@ html.a11y-high-contrast :is(a, button, input, select, textarea):focus-visible {
   outline-offset: 2px;
 }
 
+/* Native iOS & Android Store / Capacitor / PWA Viewport Polish */
+html,
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@supports (padding-top: env(safe-area-inset-top)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .safe-top-inset {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .safe-bottom-inset {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+

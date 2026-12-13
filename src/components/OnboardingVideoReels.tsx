@@ -1,197 +1,56 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Globe2, Play, X, Zap } from 'lucide-react';
 import { useI18n, type SupportedLanguageCode } from '../lib/i18n.tsx';
-import { HERO_IMAGES, VISUAL_CATEGORY_CARDS } from '../lib/jobVisuals.ts';
-import { ValidatedImage } from './ValidatedImage.tsx';
-
-interface ReelSlide {
-  caption: string;
-  subline: string;
-  imageUrl: string;
-}
+import {
+  WORKER_POSTER_EN,
+  WORKER_POSTER_ESCROW_EN,
+  WORKER_POSTER_ESCROW_HI,
+  WORKER_POSTER_HI,
+  WORKER_POSTER_STEPS_EN,
+  WORKER_POSTER_STEPS_HI,
+  WORKER_VIDEO_EN_SRC,
+  WORKER_VIDEO_HI_SRC,
+} from './WorkerExplainerVideos.tsx';
 
 interface OnboardingReel {
   id: string;
-  durationSec: number;
+  startSec: number;
   title: string;
+  subtitle: string;
   tag: string;
-  voiceScript: string;
-  thumbnailUrl: string;
-  slides: ReelSlide[];
+  thumbnailEn: string;
+  thumbnailHi: string;
 }
 
 function getLocalizedReels(lang: SupportedLanguageCode): OnboardingReel[] {
-  const deliveryImg = VISUAL_CATEGORY_CARDS[0]?.imageUrl || HERO_IMAGES.panIndiaWorkforce;
-  const retailImg = VISUAL_CATEGORY_CARDS[2]?.imageUrl || HERO_IMAGES.panIndiaWorkforce;
-  const maidImg =
-    VISUAL_CATEGORY_CARDS.find((c) => c.category === 'Maid & Home Help')?.imageUrl ||
-    HERO_IMAGES.panIndiaWorkforce;
-  const salonImg =
-    VISUAL_CATEGORY_CARDS.find((c) => c.category === 'Salon & Barber')?.imageUrl ||
-    HERO_IMAGES.panIndiaWorkforce;
-
   if (lang === 'hi') {
     return [
       {
         id: 'part-time-benefits',
-        durationSec: 30,
-        title: 'पार्ट-टाइम शिफ्ट के फायदे?',
-        tag: '30 सेकंड गाइड',
-        thumbnailUrl: deliveryImg,
-        voiceScript:
-          'पार्ट-टाइम और 2 घंटे की शिफ्ट के फायदे: अपने घर से 5 किलोमीटर के अंदर काम चुनें। एक टैप में शिफ्ट लॉक करें और आज ही 200 से 800 रुपये सीधा यूपीआई में पाएं।',
-        slides: [
-          {
-            caption: 'घर से 5 km में आज का काम चुनें',
-            subline: '2-घंटे ₹250 · 4-घंटे ₹420 · पूरा दिन ₹650',
-            imageUrl: deliveryImg,
-          },
-          {
-            caption: 'इंटरव्यू का इंतजार नहीं — 1 टैप में शिफ्ट लॉक',
-            subline: '15 मिनट के अंदर काम शुरू करें',
-            imageUrl: retailImg,
-          },
-          {
-            caption: 'काम पूरा होते ही सीधा UPI पेमेंट',
-            subline: 'एस्क्रो सुरक्षा से पैसा 100% पक्का',
-            imageUrl: salonImg,
-          },
-        ],
-      },
-      {
-        id: 'geofence-otp',
-        durationSec: 30,
-        title: '50m GPS क्लॉक-इन और OTP कैसे करें?',
-        tag: 'अटेंडेंस नियम',
-        thumbnailUrl: retailImg,
-        voiceScript:
-          'दुकान या साइट के 100 मीटर अंदर पहुंचते ही क्लॉक-इन बटन खुल जाएगा। लाइव सेल्फी लें और अपना 4 अंकों का ओटीपी मैनेजर को बताकर शिफ्ट शुरू करें।',
-        slides: [
-          {
-            caption: 'दुकान के 100m अंदर पहुंचकर Clock In दबाएं',
-            subline: 'GPS लोकेशन से आपकी हाजिरी पक्की होती है',
-            imageUrl: retailImg,
-          },
-          {
-            caption: 'लाइव सेल्फी और 4-अंक का OTP दें',
-            subline: 'मैनेजर OTP डालते ही आपकी शिफ्ट टाइमर शुरू',
-            imageUrl: maidImg,
-          },
-          {
-            caption: 'शिफ्ट खत्म — तुरंत बैंक/UPI में पैसा',
-            subline: 'कोई नकद झगड़ा या देरी नहीं',
-            imageUrl: deliveryImg,
-          },
-        ],
+        startSec: 2.5,
+        title: '5 किमी के अंदर आज का काम',
+        subtitle: 'घर के पास 2-घंटे, 4-घंटे या पूरे दिन की शिफ्ट चुनें।',
+        tag: '0:03 · वीडियो अध्याय',
+        thumbnailEn: WORKER_POSTER_EN,
+        thumbnailHi: WORKER_POSTER_HI,
       },
       {
         id: 'escrow-safety',
-        durationSec: 30,
-        title: 'एस्क्रो सुरक्षा — आज का पैसा पक्का!',
-        tag: 'भुगतान गारंटी',
-        thumbnailUrl: maidImg,
-        voiceScript:
-          'मालिक शिफ्ट से पहले ही पैसा ऐप के सुरक्षित एस्क्रो में जमा करता है। इसलिए कभी बाहर फोन पर नकद डील न करें, ऐप से ही शिफ्ट स्वीकार करें और पूरा वेतन सुरक्षित पाएं।',
-        slides: [
-          {
-            caption: 'मालिक पहले ही पैसा Escrow में लॉक करता है',
-            subline: 'काम करने के बाद पैसा रुकने का डर खत्म',
-            imageUrl: maidImg,
-          },
-          {
-            caption: 'पेट्रोल व ट्रैवल एडवांस भी ऐप से लें',
-            subline: 'शिफ्ट से पहले ₹300 तक तुरंत एडवांस',
-            imageUrl: deliveryImg,
-          },
-          {
-            caption: 'रेटिंग बढ़ाएं और हर हफ्ते बोनस जीतें',
-            subline: 'टॉप वर्कर को एक्स्ट्रा UPI कैशबैक',
-            imageUrl: salonImg,
-          },
-        ],
-      },
-    ];
-  }
-
-  if (lang === 'te') {
-    return [
-      {
-        id: 'part-time-benefits',
-        durationSec: 30,
-        title: 'పార్ట్-టైమ్ షిఫ్ట్ లాభాలు ఏమిటి?',
-        tag: '30 సెకన్ల వీడియో',
-        thumbnailUrl: deliveryImg,
-        voiceScript:
-          'మీ ఇంటి నుండి 5 కిలోమీటర్ల లోపల 2 గంటల లేదా రోజువారీ షిఫ్ట్ ఎంచుకోండి. ఒక్క ట్యాప్‌తో షిఫ్ట్ లాక్ చేసి ఈరోజే 200 నుండి 800 రూపాయల వరకు నేరుగా యూపీఐలో పొందండి.',
-        slides: [
-          {
-            caption: '5 km లోపల ఈరోజు షిఫ్ట్ ఎంచుకోండి',
-            subline: '2-గంటలు ₹250 · 4-గంటలు ₹420 · పూర్తి రోజు ₹650',
-            imageUrl: deliveryImg,
-          },
-          {
-            caption: 'HR వేచి ఉండాల్సిన అవసరం లేదు — 1 ట్యాప్ లాక్',
-            subline: '15 నిమిషాల్లో పని ప్రారంభించండి',
-            imageUrl: retailImg,
-          },
-          {
-            caption: 'షిఫ్ట్ పూర్తి అయిన వెంటనే UPI పేమెంట్',
-            subline: 'ఎస్క్రో రక్షణతో 100% సురక్షితం',
-            imageUrl: salonImg,
-          },
-        ],
+        startSec: 6,
+        title: 'काम से पहले पैसा सुरक्षित (UPI Escrow)',
+        subtitle: 'मालिक शिफ्ट से पहले ही वेतन सुरक्षित एस्क्रो में लॉक करता है।',
+        tag: '0:06 · भुगतान गारंटी',
+        thumbnailEn: WORKER_POSTER_ESCROW_EN,
+        thumbnailHi: WORKER_POSTER_ESCROW_HI,
       },
       {
         id: 'geofence-otp',
-        durationSec: 30,
-        title: '50m GPS క్లాక్-ఇన్ & 4-అంకెల OTP',
-        tag: 'హాజరు గైడ్',
-        thumbnailUrl: retailImg,
-        voiceScript:
-          'షాప్ నుండి 100 మీటర్ల లోపలికి రాగానే క్లాక్-ఇన్ బటన్ ఓపెన్ అవుతుంది. లైవ్ సెల్ఫీ తీసుకొని 4 అంకెల ఓటీపీ మేనేజర్‌కు చెప్పండి.',
-        slides: [
-          {
-            caption: 'సైట్ 100m లోపల GPS Clock In నొక్కండి',
-            subline: 'ఖచ్చితమైన హాజరు & సమయ నమోదు',
-            imageUrl: retailImg,
-          },
-          {
-            caption: 'లైవ్ సెల్ఫీ + 4 అంకెల OTP షేర్ చేయండి',
-            subline: 'మేనేజర్ నిర్ధారించిన వెంటనే షిఫ్ట్ స్టార్ట్',
-            imageUrl: maidImg,
-          },
-          {
-            caption: 'పని ముగియగానే తక్షణ UPI జమ',
-            subline: 'నగదు ఆలస్యం లేదు',
-            imageUrl: deliveryImg,
-          },
-        ],
-      },
-      {
-        id: 'escrow-safety',
-        durationSec: 30,
-        title: 'UPI ఎస్క్రో రక్షణ — జీతం 100% గ్యారంటీ',
-        tag: 'పేమెంట్ భద్రత',
-        thumbnailUrl: maidImg,
-        voiceScript:
-          'యజమాని ముందుగానే మీ రోజువారీ వేతనాన్ని యాప్ ఎస్క్రోలో జమ చేస్తారు. షిఫ్ట్ పూర్తయిన వెంటనే మీ యూపీఐ ఖాతాలో జమ అవుతుంది.',
-        slides: [
-          {
-            caption: 'ముందుగానే UPI ఎస్క్రోలో వేతనం లాక్',
-            subline: 'పేమెంట్ రిస్క్ అస్సలు ఉండదు',
-            imageUrl: maidImg,
-          },
-          {
-            caption: 'పెట్రోల్ & ప్రయాణ అడ్వాన్స్ యాప్‌లోనే',
-            subline: 'తక్షణ UPI అడ్వాన్స్ సౌకర్యం',
-            imageUrl: deliveryImg,
-          },
-          {
-            caption: 'మంచి రేటింగ్‌తో రివార్డ్ బోనస్',
-            subline: 'లీడర్‌బోర్డ్‌లో టాప్ రివార్డ్స్',
-            imageUrl: salonImg,
-          },
-        ],
+        startSec: 9.5,
+        title: 'जाओ। काम करो। पैसा पाओ। (OTP चेक-इन)',
+        subtitle: 'साइट पर पहुंचें, 4-अंक का OTP दें और काम के बाद सीधा UPI पाएं।',
+        tag: '0:09 · 3-स्टेप प्रक्रिया',
+        thumbnailEn: WORKER_POSTER_STEPS_EN,
+        thumbnailHi: WORKER_POSTER_STEPS_HI,
       },
     ];
   }
@@ -199,81 +58,30 @@ function getLocalizedReels(lang: SupportedLanguageCode): OnboardingReel[] {
   return [
     {
       id: 'part-time-benefits',
-      durationSec: 30,
-      title: 'Part-Time Shift ke Fayde? (Earn ₹200–₹800 Today)',
-      tag: '30s Visual Guide',
-      thumbnailUrl: deliveryImg,
-      voiceScript:
-        'Why work 2-hour and 4-hour daily shifts? Pick verified shifts within 5 kilometers of your home, lock in with 1 tap without waiting for HR, and get guaranteed same-day UPI payout straight from escrow.',
-      slides: [
-        {
-          caption: 'Pick 2-Hr or Full-Day Shifts Within 5 km',
-          subline: '₹220 for 2 hrs · ₹420 for 4 hrs · ₹650–₹800 full day',
-          imageUrl: deliveryImg,
-        },
-        {
-          caption: 'Zero HR Wait — 1-Tap Instant Shift Lock',
-          subline: 'Matched and ready to start in under 15 minutes',
-          imageUrl: retailImg,
-        },
-        {
-          caption: 'Same-Day Guaranteed UPI Payout',
-          subline: 'Employer pre-funds your wage in platform escrow',
-          imageUrl: salonImg,
-        },
-      ],
-    },
-    {
-      id: 'geofence-otp',
-      durationSec: 30,
-      title: 'How 100m GPS Clock-In & 4-Digit OTP Works',
-      tag: 'Attendance Guide',
-      thumbnailUrl: retailImg,
-      voiceScript:
-        'Step 1: Walk inside the 100 meter worksite perimeter to unlock the Clock In button. Step 2: Take a quick live selfie and share your 4-digit check-in OTP with the shop manager. Step 3: Finish your shift and receive instant UPI payout.',
-      slides: [
-        {
-          caption: 'Step 1: Enter 100 m Site GPS Perimeter',
-          subline: 'Clock-In unlocks automatically when you arrive on site',
-          imageUrl: retailImg,
-        },
-        {
-          caption: 'Step 2: Live Selfie + Share 4-Digit OTP',
-          subline: 'Starts your verified paid shift timer immediately',
-          imageUrl: maidImg,
-        },
-        {
-          caption: 'Step 3: Instant Escrow Release to Your UPI',
-          subline: 'No wage disputes, no waiting until month-end',
-          imageUrl: deliveryImg,
-        },
-      ],
+      startSec: 2.5,
+      title: 'Work Within 5 km — Earn ₹200–₹800 Today',
+      subtitle: 'Pick verified 2-hr, 4-hr, or full-day shifts right near your home.',
+      tag: '0:03 · Video Chapter',
+      thumbnailEn: WORKER_POSTER_EN,
+      thumbnailHi: WORKER_POSTER_HI,
     },
     {
       id: 'escrow-safety',
-      durationSec: 30,
-      title: 'Pre-Funded Escrow — Zero Unpaid Shift Risk',
-      tag: 'Payout Guarantee',
-      thumbnailUrl: maidImg,
-      voiceScript:
-        'Every shift wage is locked upfront in platform UPI escrow before you even leave home. Stay inside the app for 100 percent payment safety, instant petrol advances, and weekly leaderboard rewards.',
-      slides: [
-        {
-          caption: 'Wages Pre-Funded in Platform UPI Escrow',
-          subline: 'Employer deposits before your shift starts',
-          imageUrl: maidImg,
-        },
-        {
-          caption: 'Instant Petrol & Travel Expense Advance',
-          subline: 'Request up to ₹300 before commuting to the worksite',
-          imageUrl: deliveryImg,
-        },
-        {
-          caption: 'Earn 5-Star Ratings & Weekly Cash Rewards',
-          subline: 'Climb the leaderboard for instant UPI bonuses',
-          imageUrl: salonImg,
-        },
-      ],
+      startSec: 6,
+      title: 'Money Is Safe Before Work (UPI Escrow)',
+      subtitle: 'Employer pre-funds your wage in escrow before you leave home.',
+      tag: '0:06 · Payout Guarantee',
+      thumbnailEn: WORKER_POSTER_ESCROW_EN,
+      thumbnailHi: WORKER_POSTER_ESCROW_HI,
+    },
+    {
+      id: 'geofence-otp',
+      startSec: 9.5,
+      title: 'Go. Work. Get Paid. (GPS + 4-Digit OTP)',
+      subtitle: 'Arrive on site, confirm your 4-digit OTP, and receive instant UPI payout.',
+      tag: '0:09 · 3-Step Flow',
+      thumbnailEn: WORKER_POSTER_STEPS_EN,
+      thumbnailHi: WORKER_POSTER_STEPS_HI,
     },
   ];
 }
@@ -285,96 +93,97 @@ interface OnboardingVideoReelsProps {
 export const OnboardingVideoReels: React.FC<OnboardingVideoReelsProps> = ({
   onAcceptFirstShift,
 }) => {
-  const { lang, speakText } = useI18n();
+  const { lang } = useI18n();
   const reels = useMemo(() => getLocalizedReels(lang), [lang]);
   const [activeReel, setActiveReel] = useState<OnboardingReel | null>(null);
-  const [playing, setPlaying] = useState(true);
-  const [muted, setMuted] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [videoLang, setVideoLang] = useState<'en' | 'hi'>(lang === 'hi' ? 'hi' : 'en');
+  const modalVideoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    if (!activeReel || !playing) return;
-    const timer = window.setInterval(() => {
-      setElapsedSec((prev) => {
-        if (prev + 0.5 >= activeReel.durationSec) {
-          setPlaying(false);
-          return activeReel.durationSec;
-        }
-        return prev + 0.5;
+    setVideoLang(lang === 'hi' ? 'hi' : 'en');
+  }, [lang]);
+
+  useEffect(() => {
+    if (!activeReel) return;
+    const el = modalVideoRef.current;
+    if (!el) return;
+
+    const handleLoaded = () => {
+      try {
+        el.currentTime = activeReel.startSec;
+      } catch {
+        // Ignore if seek unavailable
+      }
+      void el.play().catch(() => {
+        el.muted = true;
+        void el.play().catch(() => {});
       });
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [activeReel, playing]);
+    };
 
-  const openReel = (reel: OnboardingReel) => {
-    setActiveReel(reel);
-    setElapsedSec(0);
-    setPlaying(true);
-    if (!muted) {
-      speakText(reel.voiceScript);
+    if (el.readyState >= 1) {
+      handleLoaded();
+    } else {
+      el.addEventListener('loadedmetadata', handleLoaded, { once: true });
+      return () => el.removeEventListener('loadedmetadata', handleLoaded);
     }
-  };
+  }, [activeReel, videoLang]);
 
-  const closeReel = () => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setActiveReel(null);
-    setPlaying(false);
-  };
-
-  const activeSlideIndex = activeReel
-    ? Math.min(
-        activeReel.slides.length - 1,
-        Math.floor((elapsedSec / activeReel.durationSec) * activeReel.slides.length)
-      )
-    : 0;
+  const activeVideoSrc = videoLang === 'hi' ? WORKER_VIDEO_HI_SRC : WORKER_VIDEO_EN_SRC;
+  const activePoster = activeReel
+    ? videoLang === 'hi'
+      ? activeReel.thumbnailHi
+      : activeReel.thumbnailEn
+    : WORKER_POSTER_EN;
 
   return (
     <section className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-slate-900">
-            30-Second Shift Explainers (Audio + Visual)
+            Quick Video Chapters (English &amp; हिन्दी Real MP4 Clips)
           </h2>
           <p className="text-xs text-slate-500">
-            Watch &amp; listen in your own language — understand payouts, GPS Clock-In &amp; Escrow in 30 seconds
+            Tap any chapter to play the exact part of the official Daily Jobs video — 5 km shifts, Escrow safety, or OTP payout
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {reels.map((reel) => (
-          <button
-            key={reel.id}
-            type="button"
-            onClick={() => openReel(reel)}
-            className="group relative h-36 rounded-2xl overflow-hidden text-left border border-slate-200 cursor-pointer shadow-xs hover:shadow-md transition-all"
-          >
-            <ValidatedImage
-              src={reel.thumbnailUrl}
-              alt={reel.title}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              fallbackLabel={reel.title}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-900/45 to-slate-900/20" />
-            <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-amber-300">{reel.tag}</span>
-              <span className="w-9 h-9 rounded-full bg-white/95 text-slate-900 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
-                <Play className="w-4 h-4 fill-slate-900 ml-0.5" aria-hidden="true" />
-              </span>
-            </div>
-            <div className="absolute inset-x-0 bottom-0 p-3 text-white">
-              <div className="text-sm font-bold leading-snug line-clamp-2">{reel.title}</div>
-              <div className="text-[11px] text-white/80 font-mono tabular-nums mt-0.5">
-                0:{reel.durationSec} · Tap to play with voice
+        {reels.map((reel) => {
+          const thumb = lang === 'hi' ? reel.thumbnailHi : reel.thumbnailEn;
+          return (
+            <button
+              key={reel.id}
+              type="button"
+              onClick={() => setActiveReel(reel)}
+              className="group relative aspect-video sm:h-40 sm:aspect-auto rounded-2xl overflow-hidden text-left border border-slate-200 bg-[#0B224B] cursor-pointer shadow-xs hover:shadow-md transition-all"
+            >
+              <img
+                src={thumb}
+                alt={reel.title}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/20" />
+              <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
+                <span className="px-2 py-0.5 rounded bg-black/50 text-[11px] font-semibold text-amber-300">
+                  {reel.tag}
+                </span>
+                <span className="w-10 h-10 rounded-full bg-amber-400 text-[#0B224B] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                  <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
+                </span>
               </div>
-            </div>
-          </button>
-        ))}
+              <div className="absolute inset-x-0 bottom-0 p-3 text-white">
+                <div className="text-sm font-bold leading-snug line-clamp-2">{reel.title}</div>
+                <div className="text-[11px] text-slate-200 mt-0.5 line-clamp-1">
+                  {reel.subtitle}
+                </div>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Interactive 30-Second Storyboard Reel Modal */}
+      {/* Real MP4 Video Modal Player */}
       {activeReel && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
@@ -382,114 +191,68 @@ export const OnboardingVideoReels: React.FC<OnboardingVideoReelsProps> = ({
           aria-modal="true"
           aria-label={activeReel.title}
         >
-          <div className="relative w-full max-w-sm h-[580px] max-h-[88vh] rounded-3xl overflow-hidden bg-slate-900 text-white shadow-2xl border border-slate-700 flex flex-col">
-            {/* Background Slide Image */}
-            <ValidatedImage
-              src={activeReel.slides[activeSlideIndex].imageUrl}
-              alt={activeReel.slides[activeSlideIndex].caption}
-              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300"
-              fallbackLabel={activeReel.title}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/45 to-slate-950/70" />
-
-            {/* Top Progress Segments & Controls */}
-            <div className="relative z-10 p-4 space-y-3">
-              <div className="grid grid-cols-3 gap-1.5">
-                {activeReel.slides.map((slide, idx) => {
-                  const segStart = (idx / activeReel.slides.length) * activeReel.durationSec;
-                  const segLen = activeReel.durationSec / activeReel.slides.length;
-                  const pct =
-                    elapsedSec <= segStart
-                      ? 0
-                      : elapsedSec >= segStart + segLen
-                        ? 100
-                        : Math.round(((elapsedSec - segStart) / segLen) * 100);
-                  return (
-                    <div
-                      key={slide.caption}
-                      className="h-1 bg-white/30 rounded-full overflow-hidden"
-                    >
-                      <div
-                        className="h-full bg-amber-400 transition-all duration-300"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  );
-                })}
+          <div className="w-full max-w-2xl rounded-2xl overflow-hidden bg-[#0B224B] text-white shadow-2xl border border-slate-700 flex flex-col">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-amber-300">{activeReel.tag}</div>
+                <h3 className="text-sm sm:text-base font-bold truncate">{activeReel.title}</h3>
               </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-amber-300">{activeReel.tag}</div>
-                  <div className="text-sm font-bold truncate">{activeReel.title}</div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-xs font-bold">
                   <button
                     type="button"
-                    onClick={() => {
-                      const nextMuted = !muted;
-                      setMuted(nextMuted);
-                      if (nextMuted) {
-                        window.speechSynthesis?.cancel();
-                      } else {
-                        speakText(activeReel.voiceScript);
-                      }
-                    }}
-                    aria-label={muted ? 'Unmute narration' : 'Mute narration'}
-                    className="w-9 h-9 rounded-full bg-black/45 flex items-center justify-center hover:bg-black/65 cursor-pointer"
+                    onClick={() => setVideoLang('en')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md cursor-pointer ${
+                      videoLang === 'en' ? 'bg-amber-400 text-[#0B224B]' : 'text-white/80 hover:text-white'
+                    }`}
                   >
-                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    <Globe2 className="w-3 h-3" aria-hidden="true" />
+                    <span>English</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (elapsedSec >= activeReel.durationSec) {
-                        setElapsedSec(0);
-                        setPlaying(true);
-                        if (!muted) speakText(activeReel.voiceScript);
-                      } else {
-                        setPlaying((p) => !p);
-                      }
-                    }}
-                    aria-label={playing ? 'Pause reel' : 'Play reel'}
-                    className="w-9 h-9 rounded-full bg-black/45 flex items-center justify-center hover:bg-black/65 cursor-pointer"
+                    onClick={() => setVideoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      videoLang === 'hi' ? 'bg-amber-400 text-[#0B224B]' : 'text-white/80 hover:text-white'
+                    }`}
                   >
-                    {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={closeReel}
-                    aria-label="Close video reel"
-                    className="w-9 h-9 rounded-full bg-black/45 flex items-center justify-center hover:bg-black/65 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
+                    हिन्दी
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveReel(null)}
+                  aria-label="Close video player"
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            {/* Bottom Captioned Step + 1-Tap CTA */}
-            <div className="relative z-10 mt-auto p-5 space-y-4">
-              <div className="space-y-1.5">
-                <div className="text-xs font-mono tabular-nums text-amber-300">
-                  Step {activeSlideIndex + 1} of {activeReel.slides.length} · 0:
-                  {String(Math.floor(elapsedSec)).padStart(2, '0')} / 0:{activeReel.durationSec}
-                </div>
-                <h3 className="text-xl font-bold leading-snug text-white">
-                  {activeReel.slides[activeSlideIndex].caption}
-                </h3>
-                <p className="text-sm text-slate-200 leading-relaxed">
-                  {activeReel.slides[activeSlideIndex].subline}
-                </p>
-              </div>
+            <div className="relative bg-black aspect-video w-full">
+              <video
+                key={activeVideoSrc}
+                ref={modalVideoRef}
+                poster={activePoster}
+                controls
+                playsInline
+                preload="auto"
+                className="w-full h-full object-contain"
+              >
+                <source src={activeVideoSrc} type="video/mp4" />
+              </video>
+            </div>
 
+            <div className="p-4 bg-slate-900/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-slate-200 leading-relaxed">{activeReel.subtitle}</p>
               <button
                 type="button"
                 onClick={() => {
-                  closeReel();
+                  setActiveReel(null);
                   onAcceptFirstShift();
                 }}
-                className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm cursor-pointer shrink-0"
               >
                 <Zap className="w-4 h-4" aria-hidden="true" />
                 <span>Lock a Shift Near Me Now</span>

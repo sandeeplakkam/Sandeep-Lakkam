@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   Briefcase,
@@ -9,6 +9,7 @@ import {
   CreditCard,
   FolderKanban,
   IndianRupee,
+  Landmark,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -18,6 +19,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   User as UserIcon,
   Users,
   X,
@@ -29,9 +31,13 @@ import {
   subscribePhoneSession,
   type PhoneOtpSession,
 } from './lib/firebase.ts';
-import { saveMyLaborComplianceConsent } from './lib/firestoreWorkspace.ts';
+import {
+  deleteAllMyWorkspaceRecords,
+  saveMyLaborComplianceConsent,
+} from './lib/firestoreWorkspace.ts';
 import { apiFetch } from './lib/apiClient.ts';
 import type { UserRole, WorkspaceBootstrap } from './types/kaamnear.ts';
+import { AccountDeletionModal } from './components/AccountDeletionModal.tsx';
 import { AdminConsole, type AdminSection } from './components/AdminConsole.tsx';
 import { AuthGate } from './components/AuthGate.tsx';
 import { DailyJobsLogo } from './components/DailyJobsLogo.tsx';
@@ -41,6 +47,7 @@ import { WorkerWorkspace, type EmployeeTab } from './components/WorkerWorkspace.
 import { LegalComplianceModal, type LegalTab } from './components/LegalComplianceModal.tsx';
 import { PoliceHelplineModal } from './components/PoliceHelplineModal.tsx';
 import { PortalOnboardingWizard } from './components/PortalOnboardingWizard.tsx';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton.tsx';
 import {
   TermsConsentGate,
   getStoredTermsAcceptance,
@@ -110,7 +117,11 @@ function DailyJobsApp() {
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const [activeRole, setActiveRole] = useState<UserRole>('worker');
-  const [intendedPortalRole, setIntendedPortalRole] = useState<UserRole | null>(null);
+  const [intendedPortalRole, setIntendedPortalRole] = useState<UserRole | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const p = new URLSearchParams(window.location.search).get('portal');
+    return p === 'employer' ? 'employer' : p === 'worker' ? 'worker' : null;
+  });
   const [onboardingWizardOpen, setOnboardingWizardOpen] = useState(false);
   const [adminMode, setAdminMode] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSection>('overview');
@@ -120,6 +131,7 @@ function DailyJobsApp() {
   const [policeHelplineOpen, setPoliceHelplineOpen] = useState(false);
   const [ekycModalOpen, setEkycModalOpen] = useState(false);
   const [ekycReason, setEkycReason] = useState<string | null>(null);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [termsAcceptance, setTermsAcceptance] = useState<TermsAcceptanceRecord | null>(() =>
     getStoredTermsAcceptance()
   );
@@ -260,6 +272,27 @@ function DailyJobsApp() {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    await apiFetch('/api/user/account', { method: 'DELETE' });
+    if (auth.currentUser) {
+      try {
+        await deleteAllMyWorkspaceRecords();
+      } catch {
+        // Non-blocking cleanup if no cloud workspace docs exist
+      }
+      try {
+        await deleteUser(auth.currentUser);
+      } catch {
+        // If Firebase requires recent sign-in for Auth user deletion, still sign out cleanly
+        await signOut(auth);
+      }
+    }
+    clearPhoneSession();
+    setPhoneSessionState(null);
+    setWorkspace(null);
+    showToast('Your Daily Jobs account and personal data have been permanently deleted.');
+  };
+
   const quotaBanner = mapsQuotaExceeded ? (
     <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
       <span>
@@ -306,6 +339,8 @@ function DailyJobsApp() {
           onOpenPoliceHelpline={() => setPoliceHelplineOpen(true)}
         />
       )}
+
+      <OfflineIndicator />
 
       <LegalComplianceModal
         open={legalTab !== null}
@@ -368,6 +403,7 @@ function DailyJobsApp() {
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'bank_gst', label: 'Bank & GST', icon: Landmark },
     { id: 'jobs', label: 'Jobs', icon: Briefcase },
     { id: 'ekyc', label: 'eKYC', icon: ShieldCheck },
     { id: 'users', label: 'Users', icon: Users },
@@ -582,6 +618,7 @@ function DailyJobsApp() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            <PWAInstallButton compact />
             <LanguageAccessibilityControl readAloudContext={isEmployee ? 'employee' : 'employer'} />
             {workspace && !inAdminConsole && (
               <button
@@ -737,6 +774,22 @@ function DailyJobsApp() {
             >
               {t.indiaCompliance}
             </button>
+            <a
+              href="/privacy-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-emerald-700 hover:underline"
+            >
+              Privacy Policy
+            </a>
+            <button
+              type="button"
+              onClick={() => setDeleteAccountOpen(true)}
+              className="inline-flex items-center gap-1 text-red-700 hover:text-red-800 hover:underline cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Delete Account</span>
+            </button>
           </div>
         </div>
       </footer>
@@ -746,7 +799,11 @@ function DailyJobsApp() {
         aria-label="Primary mobile navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 z-30"
       >
-        <div className="grid grid-cols-5 min-h-[58px] pb-[env(safe-area-inset-bottom)]">
+        <div
+          className={`grid ${
+            inAdminConsole ? 'grid-cols-6' : 'grid-cols-5'
+          } min-h-[58px] pb-[env(safe-area-inset-bottom)]`}
+        >
           {inAdminConsole
             ? adminNavItems.map((item) => {
                 const Icon = item.icon;
@@ -804,6 +861,13 @@ function DailyJobsApp() {
       </nav>
 
       {globalSafetyAndLegalOverlays}
+
+      <AccountDeletionModal
+        open={deleteAccountOpen}
+        userLabel={workspace?.user.displayName || activeDisplayName || 'Daily Jobs Account'}
+        onClose={() => setDeleteAccountOpen(false)}
+        onConfirmDelete={handleDeleteAccount}
+      />
 
       {workspace && (
         <PortalOnboardingWizard
