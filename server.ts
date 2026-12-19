@@ -79,6 +79,17 @@ import {
   runOperationsChat,
   searchWebJobsInIndia,
   transcribeAudioBase64,
+  auditJobListingSafety,
+  assistEndToEndJourney,
+  draftGrievanceResponse,
+  extractDocumentFieldsFromImage,
+  polishShiftReviewComment,
+  converseVoiceGuide,
+  synthesizeVoiceReply,
+  transcribeVoiceAudio,
+  type ExtractableDocKind,
+  type JourneyStepKey,
+  type VoiceLangCode,
 } from './src/lib/gemini.ts';
 import { probeRemoteImageUrl } from './src/lib/ssrfGuard.ts';
 import {
@@ -102,6 +113,11 @@ import {
   updateDeliveryDocumentStatus,
 } from './src/lib/deliveryDocsStore.ts';
 import { getAccessConfig, updateAccessConfig } from './src/lib/accessControlStore.ts';
+import {
+  createGrievanceTicket,
+  listGrievanceTickets,
+  updateGrievanceTicket,
+} from './src/lib/grievanceStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1543,6 +1559,29 @@ async function startServer() {
         return res.status(400).json({ error: 'Please select a rating between 1 and 5 stars.' });
       }
 
+      // Enforce verified-shift rule: shift_assignment reviews require verified_completed status
+      if (workType === 'shift_assignment') {
+        const ws = await getWorkspaceBootstrap(req.user!.uid);
+        let matchedStatus: string | null = null;
+        if (ws) {
+          for (const shift of ws.shifts) {
+            for (const assign of shift.assignments) {
+              if (assign.id === workRefId) {
+                matchedStatus = assign.status;
+                break;
+              }
+            }
+            if (matchedStatus !== null) break;
+          }
+        }
+        if (matchedStatus !== null && matchedStatus !== 'verified_completed') {
+          return res.status(400).json({
+            error:
+              'Verified shift ratings unlock strictly after the shift is completed and verified via OTP/GPS.',
+          });
+        }
+      }
+
       const reviewerName = req.user!.name || req.user!.email?.split('@')[0] || 'Daily Jobs Member';
       const result = await submitWorkReview({
         workType,
@@ -1978,6 +2017,291 @@ async function startServer() {
       return res.status(404).json({ error: 'Document not found or access denied.' });
     }
     return res.json({ deleted: true, id });
+  });
+
+  // ---------------------------------------------------------------------------
+  // AI Document OCR (gemini-helium), IT Rules 2021 Audit & Grievance SLA Desk
+  // ---------------------------------------------------------------------------
+  app.post('/api/ai/extract-document', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body ?? {};
+      const allowedKinds: ExtractableDocKind[] = [
+        'aadhaar',
+        'pan',
+        'dl',
+        'transit_dc',
+        'received_copy',
+        'weighment_slip',
+      ];
+      const docKind = allowedKinds.includes(body.docKind) ? (body.docKind as ExtractableDocKind) : 'transit_dc';
+      const rawDataUrl = typeof body.dataUrl === 'string' ? body.dataUrl : '';
+      const rawBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64 : '';
+      let mimeType = typeof body.mimeType === 'string' ? body.mimeType : 'image/jpeg';
+      let imageBase64 = rawBase64;
+
+      if (rawDataUrl.startsWith('data:')) {
+        const match = rawDataUrl.match(/^data:([^;]+);base64,(.+)$/s);
+        if (!match) {
+          return res.status(400).json({ error: 'Invalid base64 data URL format.' });
+        }
+        mimeType = match[1];
+        imageBase64 = match[2];
+      }
+
+      if (!imageBase64 || imageBase64.length < 32) {
+        return res.status(400).json({ error: 'Attach a valid photo or PDF before running AI OCR.' });
+      }
+      if (imageBase64.length > 12 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Image is too large for OCR. Keep files under 8 MB.' });
+      }
+
+      const extracted = await extractDocumentFieldsFromImage({
+        imageBase64,
+        mimeType,
+        docKind,
+      });
+      return res.json(extracted);
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/audit-listing', requireAuth, requireConsoleRead, async (req: AuthRequest, res) => {
+    try {
+      const listingsSummary =
+        typeof req.body?.listingsSummary === 'string' ? req.body.listingsSummary.trim() : '';
+      if (!listingsSummary) {
+        return res.status(400).json({ error: 'Listings summary text is required for safety audit.' });
+      }
+      const audit = await auditJobListingSafety(listingsSummary);
+      return res.json(audit);
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/draft-grievance', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+      const description =
+        typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+      const category = typeof req.body?.category === 'string' ? req.body.category.trim() : 'other';
+      if (!subject || !description) {
+        return res.status(400).json({ error: 'Subject and description are required.' });
+      }
+      const draft = await draftGrievanceResponse({ subject, description, category });
+      return res.json({ draft });
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/journey-assist', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body ?? {};
+      const role = body.role === 'employer' ? 'employer' : 'worker';
+      const stepKey = (typeof body.stepKey === 'string' ? body.stepKey : 'general') as JourneyStepKey;
+      const question = typeof body.question === 'string' ? body.question.trim() : '';
+      const progressSummary =
+        typeof body.progressSummary === 'string' ? body.progressSummary.trim() : '';
+      const language = typeof body.language === 'string' ? body.language.trim() : 'English';
+
+      const result = await assistEndToEndJourney({
+        role,
+        stepKey,
+        question,
+        progressSummary,
+        language,
+      });
+      return res.json(result);
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/polish-review', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body ?? {};
+      const reviewerRole = body.reviewerRole === 'employer' ? 'employer' : 'worker';
+      const rating = Math.min(5, Math.max(1, Number(body.rating) || 5));
+      const tags = Array.isArray(body.tags)
+        ? body.tags.filter((t: unknown): t is string => typeof t === 'string').slice(0, 6)
+        : [];
+      const draftNote = typeof body.draftNote === 'string' ? body.draftNote.trim() : '';
+      const targetName = typeof body.targetName === 'string' ? body.targetName.trim() : 'Team Member';
+      const workTitle = typeof body.workTitle === 'string' ? body.workTitle.trim() : 'Completed Shift';
+
+      const comment = await polishShiftReviewComment({
+        reviewerRole,
+        rating,
+        tags,
+        draftNote,
+        targetName,
+        workTitle,
+      });
+      return res.json({ comment });
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/voice-guide', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body ?? {};
+      const role = body.role === 'employer' ? 'employer' : 'worker';
+      const userName =
+        typeof body.userName === 'string' && body.userName.trim()
+          ? body.userName.trim().slice(0, 60)
+          : req.user?.name || req.user?.email?.split('@')[0] || 'Friend';
+      const validLangs = new Set<VoiceLangCode>(['en', 'hi', 'te', 'ta', 'kn', 'mr', 'bn', 'gu']);
+      const rawCurrent = typeof body.currentLanguage === 'string' ? body.currentLanguage.toLowerCase().slice(0, 2) : 'en';
+      const currentLanguage: VoiceLangCode = validLangs.has(rawCurrent as VoiceLangCode)
+        ? (rawCurrent as VoiceLangCode)
+        : 'en';
+      const progressSummary =
+        typeof body.progressSummary === 'string' ? body.progressSummary.trim() : '';
+      const history = Array.isArray(body.history)
+        ? body.history
+            .filter(
+              (m: unknown): m is { speaker: 'ai' | 'user'; text: string } =>
+                Boolean(
+                  m &&
+                    typeof m === 'object' &&
+                    'speaker' in m &&
+                    'text' in m &&
+                    ((m as { speaker: string }).speaker === 'ai' ||
+                      (m as { speaker: string }).speaker === 'user') &&
+                    typeof (m as { text: string }).text === 'string'
+                )
+            )
+            .slice(-6)
+        : [];
+
+      let transcript = typeof body.transcript === 'string' ? body.transcript.trim() : '';
+      const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+      const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim() : 'audio/webm';
+
+      if (!transcript && audioBase64) {
+        if (audioBase64.length > 7_000_000) {
+          return res.status(400).json({ error: 'Voice clip is too long. Please keep it under 30 seconds.' });
+        }
+        transcript = await transcribeVoiceAudio(audioBase64, mimeType);
+      }
+
+      if (!transcript) {
+        return res.status(400).json({ error: 'Could not hear any speech. Please try speaking again or type your question.' });
+      }
+
+      const result = await converseVoiceGuide({
+        role,
+        userName,
+        transcript,
+        currentLanguage,
+        progressSummary,
+        history,
+      });
+
+      let audioPayload: { audioBase64: string; mimeType: string } | null = null;
+      if (body.skipTts !== true) {
+        try {
+          audioPayload = await synthesizeVoiceReply(result.spokenReply, result.detectedLanguage);
+        } catch {
+          // Graceful fallback: client uses browser speechSynthesis in detectedLanguage
+          audioPayload = null;
+        }
+      }
+
+      return res.json({
+        ...result,
+        audioBase64: audioPayload?.audioBase64 ?? null,
+        audioMimeType: audioPayload?.mimeType ?? null,
+      });
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/tts', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body ?? {};
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text) return res.status(400).json({ error: 'Text is required for speech.' });
+      const validLangs = new Set<VoiceLangCode>(['en', 'hi', 'te', 'ta', 'kn', 'mr', 'bn', 'gu']);
+      const rawLang = typeof body.language === 'string' ? body.language.toLowerCase().slice(0, 2) : 'en';
+      const language: VoiceLangCode = validLangs.has(rawLang as VoiceLangCode)
+        ? (rawLang as VoiceLangCode)
+        : 'en';
+      const audio = await synthesizeVoiceReply(text, language);
+      return res.json({
+        audioBase64: audio?.audioBase64 ?? null,
+        audioMimeType: audio?.mimeType ?? null,
+      });
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.get('/api/grievances', requireAuth, (req: AuthRequest, res) => {
+    const role = getUserAccessRole(req.user);
+    const tickets = listGrievanceTickets({
+      viewerUid: req.user!.uid,
+      isConsoleUser: role !== null,
+    });
+    return res.json({ tickets });
+  });
+
+  app.post('/api/grievances', requireAuth, (req: AuthRequest, res) => {
+    const body = req.body ?? {};
+    const reporterName =
+      typeof body.reporterName === 'string' && body.reporterName.trim()
+        ? body.reporterName.trim()
+        : req.user!.name || req.user!.email?.split('@')[0] || 'Platform Member';
+    const result = createGrievanceTicket({
+      ownerUid: req.user!.uid,
+      reporterName,
+      category: typeof body.category === 'string' ? body.category : 'other',
+      subject: typeof body.subject === 'string' ? body.subject : '',
+      description: typeof body.description === 'string' ? body.description : '',
+    });
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error });
+    }
+    captureEvent(req, {
+      category: 'admin',
+      eventType: 'grievance_ticket_created',
+      actorRole: isAdminUser(req.user) ? 'admin' : 'worker',
+      entityType: 'grievance_ticket',
+      entityId: result.ticket.id,
+      summary: `Opened IT Rules 2021 grievance ticket "${result.ticket.subject}" (${result.ticket.category}).`,
+    });
+    return res.status(201).json(result.ticket);
+  });
+
+  app.patch('/api/grievances/:id', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      return res.status(400).json({ error: 'Invalid grievance ticket ID.' });
+    }
+    const actor = req.user!.email || req.user!.phone_number || req.user!.uid;
+    const result = updateGrievanceTicket(
+      id,
+      {
+        status: typeof req.body?.status === 'string' ? req.body.status : undefined,
+        aiDraftReply: typeof req.body?.aiDraftReply === 'string' ? req.body.aiDraftReply : undefined,
+      },
+      actor
+    );
+    if (!result.ok) {
+      return res.status(404).json({ error: result.error });
+    }
+    return res.json(result.ticket);
   });
 
   // ---------------------------------------------------------------------------

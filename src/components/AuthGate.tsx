@@ -15,6 +15,7 @@ import {
   Search,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Sprout,
   Store,
   Users,
@@ -352,24 +353,47 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </a>
           </nav>
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={() => {
+                handleChoosePortal('worker');
+                setAuthMethod('phone');
+                document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                portalChoice === 'worker'
+                  ? 'bg-[#0F7B58] text-white shadow-xs'
+                  : 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
+              }`}
+            >
+              <Bike className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Employee</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleChoosePortal('employer');
+                document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                portalChoice === 'employer'
+                  ? 'bg-[#1E2A4A] text-white shadow-xs'
+                  : 'bg-indigo-50 text-indigo-900 border border-indigo-200 hover:bg-indigo-100'
+              }`}
+            >
+              <Store className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Employer</span>
+            </button>
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={handleAdminConsoleSignIn}
               disabled={signingIn}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer shadow-xs"
+              aria-label="Admin Console"
+              title="Admin Console"
+              className="inline-flex items-center justify-center w-9 h-9 text-amber-400 bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shrink-0 disabled:opacity-60 cursor-pointer shadow-xs"
             >
-              <ShieldCheck className="w-4 h-4 shrink-0 text-amber-400" aria-hidden="true" />
-              <span>Admin Console</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={signingIn}
-              className="inline-flex items-center justify-center gap-2.5 px-4 py-2 text-sm font-medium text-[#3C4043] bg-white hover:bg-[#F8FAFD] border border-[#DADCE0] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer shadow-xs"
-            >
-              <GoogleGIcon />
-              <span className="hidden sm:inline">{signingIn ? t.signingIn : t.signInGoogle}</span>
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -378,8 +402,119 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-10 space-y-8 focus:outline-none"
+        className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-8 space-y-6 focus:outline-none"
       >
+        {/* Prominent Top Banners (Employee & Employer Quick Launch) */}
+        <section
+          aria-label="DailyJobs highlights"
+          className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              handleChoosePortal('worker');
+              setAuthMethod('phone');
+              document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="text-left rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-[#0F7B58] to-teal-600 text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-between gap-4"
+          >
+            <div className="space-y-1 min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-100">
+                Employee Portal · Zero Fees
+              </div>
+              <div className="text-base sm:text-lg font-extrabold leading-tight">
+                Find 5 km Daily Shifts &amp; Same-Day UPI Pay
+              </div>
+              <div className="text-xs text-emerald-50/90">
+                Tap for passwordless +91 OTP login &amp; Voice Saathi
+              </div>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <Bike className="w-6 h-6 text-white" aria-hidden="true" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              handleChoosePortal('employer');
+              document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="text-left rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-[#1E2A4A] to-indigo-700 text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-between gap-4"
+          >
+            <div className="space-y-1 min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-200">
+                Employer Portal · ₹0 Listing Fee
+              </div>
+              <div className="text-base sm:text-lg font-extrabold leading-tight">
+                Hire Verified Workers in 15 Mins with Geofence
+              </div>
+              <div className="text-xs text-indigo-100/90">
+                Shop OTP or Google SSO · AI Shift Copilot &amp; PA Escrow
+              </div>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <Store className="w-6 h-6 text-amber-300" aria-hidden="true" />
+            </div>
+          </button>
+        </section>
+
+        {/* AI Features Highlight Strip on Top */}
+        <section
+          aria-label="Built-in AI features"
+          className="bg-gradient-to-r from-slate-900 via-indigo-950 to-emerald-950 text-white rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4 text-amber-300" aria-hidden="true" />
+            </span>
+            <div>
+              <div className="text-xs font-extrabold tracking-wide uppercase text-amber-300">
+                AI Built-In · Live on Top
+              </div>
+              <div className="text-[11px] text-white/80">
+                Voice, Camera OCR &amp; Safety Audit powered into every portal
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs flex-1 lg:max-w-3xl">
+            <button
+              type="button"
+              onClick={() => {
+                handleChoosePortal('worker');
+                setAuthMethod('phone');
+                document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="text-left px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition-colors cursor-pointer"
+            >
+              <div className="font-bold text-white">Voice Saathi &amp; AI Chat</div>
+              <div className="text-[11px] text-emerald-200/90">Hindi / Telugu / English shift search</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleChoosePortal('employer');
+                document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="text-left px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition-colors cursor-pointer"
+            >
+              <div className="font-bold text-white">AI Photo OCR Scanner</div>
+              <div className="text-[11px] text-indigo-200/90">Auto-reads DC, POD, Weighment &amp; KYC</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleChoosePortal('employer');
+                document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="text-left px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition-colors cursor-pointer"
+            >
+              <div className="font-bold text-white">AI Copilot &amp; Safety Audit</div>
+              <div className="text-[11px] text-amber-200/90">60s shift creator &amp; IT Rules guard</div>
+            </button>
+          </div>
+        </section>
+
         {/* Accessible Indian Language & Readability Strip (before sign-in for Employees & Employers) */}
         <div className="bg-white/95 border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t.chooseLanguageLabel}>
@@ -498,27 +633,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>GST / Kirana Ready</span>
               </div>
-            </button>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-2.5 text-xs text-slate-600">
-              <div className="w-8 h-8 rounded-lg bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
-                <Landmark className="w-4 h-4" aria-hidden="true" />
-              </div>
-              <div>
-                <span className="font-bold text-slate-900">Platform Admin Console</span>
-                <span className="text-slate-500"> · Update Bank, GSTIN, Escrow UPI, eKYC, Jobs, Users &amp; Shops</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleAdminConsoleSignIn}
-              disabled={signingIn}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer min-h-[40px]"
-            >
-              <ShieldCheck className="w-4 h-4 text-amber-400" aria-hidden="true" />
-              <span>{signingIn ? 'Opening Admin…' : 'Sign in to Admin Console'}</span>
             </button>
           </div>
         </section>

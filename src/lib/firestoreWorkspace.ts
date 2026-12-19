@@ -251,3 +251,164 @@ export async function saveMyLaborComplianceConsent(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+// ---------------------------------------------------------------------------
+// DPDP Rules 2025 Unbundled Consents & e-Shram UAN Vault Prefs
+// ---------------------------------------------------------------------------
+export type WorkerRoleTrack = 'driver' | 'nurse' | 'domestic' | 'promoter';
+
+export interface FirestoreDpdpVaultPref {
+  ownerId: string;
+  kycConsent: boolean;
+  bgvConsent: boolean;
+  gpsShiftConsent: boolean;
+  eshramUan: string;
+  roleTrack: WorkerRoleTrack;
+  antiHarassment: boolean;
+  zeroCandidateFees: boolean;
+  dpdpNoScraping: boolean;
+  updatedAtIso: string;
+}
+
+export async function getMyDpdpVaultPrefs(): Promise<FirestoreDpdpVaultPref | null> {
+  const uid = auth.currentUser?.uid;
+  if (!uid || !VALID_ID_REGEX.test(uid)) return null;
+  const path = `dpdpVaultPrefs/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'dpdpVaultPrefs', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const roleTrack = (['driver', 'nurse', 'domestic', 'promoter'].includes(String(data.roleTrack))
+      ? data.roleTrack
+      : 'driver') as WorkerRoleTrack;
+    return {
+      ownerId: String(data.ownerId || uid),
+      kycConsent: Boolean(data.kycConsent),
+      bgvConsent: Boolean(data.bgvConsent),
+      gpsShiftConsent: Boolean(data.gpsShiftConsent),
+      eshramUan: String(data.eshramUan || '').replace(/\D/g, '').slice(0, 12),
+      roleTrack,
+      antiHarassment: data.antiHarassment !== false,
+      zeroCandidateFees: data.zeroCandidateFees !== false,
+      dpdpNoScraping: data.dpdpNoScraping !== false,
+      updatedAtIso: timestampToIso(data.updatedAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveMyDpdpVaultPrefs(
+  patch: Partial<Omit<FirestoreDpdpVaultPref, 'ownerId' | 'updatedAtIso'>>
+): Promise<boolean> {
+  const uid = auth.currentUser?.uid;
+  if (!uid || !VALID_ID_REGEX.test(uid)) return false;
+  const path = `dpdpVaultPrefs/${uid}`;
+  try {
+    const docRef = doc(db, 'dpdpVaultPrefs', uid);
+    const snap = await getDoc(docRef);
+    const current = snap.exists() ? snap.data() : null;
+    const merged = {
+      kycConsent: patch.kycConsent ?? (current ? Boolean(current.kycConsent) : true),
+      bgvConsent: patch.bgvConsent ?? (current ? Boolean(current.bgvConsent) : false),
+      gpsShiftConsent: patch.gpsShiftConsent ?? (current ? Boolean(current.gpsShiftConsent) : true),
+      eshramUan: String(patch.eshramUan ?? current?.eshramUan ?? '').replace(/\D/g, '').slice(0, 12),
+      roleTrack: (['driver', 'nurse', 'domestic', 'promoter'].includes(String(patch.roleTrack ?? current?.roleTrack))
+        ? (patch.roleTrack ?? current?.roleTrack)
+        : 'driver') as WorkerRoleTrack,
+      antiHarassment: patch.antiHarassment ?? (current ? Boolean(current.antiHarassment) : true),
+      zeroCandidateFees: patch.zeroCandidateFees ?? (current ? Boolean(current.zeroCandidateFees) : true),
+      dpdpNoScraping: patch.dpdpNoScraping ?? (current ? Boolean(current.dpdpNoScraping) : true),
+    };
+
+    if (snap.exists()) {
+      await updateDoc(docRef, {
+        ...merged,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ownerId: uid,
+        ...merged,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Primary Admin RBAC Snapshot Mirror
+// ---------------------------------------------------------------------------
+export async function saveAdminAccessSnapshot(config: {
+  primaryAdminEmail: string;
+  coAdminEmails: string[];
+  viewerPhones: string[];
+  maxViewers: 3 | 4;
+  allowAnyUserAsViewer: boolean;
+  coAdminCanEditBills: boolean;
+}): Promise<boolean> {
+  const uid = auth.currentUser?.uid;
+  if (!uid || !VALID_ID_REGEX.test(uid)) return false;
+  const path = 'adminAccessSnapshots/global_rbac';
+  try {
+    const docRef = doc(db, 'adminAccessSnapshots', 'global_rbac');
+    const snap = await getDoc(docRef);
+    const payload = {
+      primaryAdminEmail: sanitizeString(config.primaryAdminEmail.toLowerCase(), 160),
+      coAdminEmails: config.coAdminEmails.slice(0, 2).map((e) => sanitizeString(e.toLowerCase(), 160)),
+      viewerPhones: config.viewerPhones.slice(0, 4).map((p) => sanitizeString(p, 24)),
+      maxViewers: config.maxViewers === 3 ? 3 : 4,
+      allowAnyUserAsViewer: Boolean(config.allowAnyUserAsViewer),
+      coAdminCanEditBills: Boolean(config.coAdminCanEditBills),
+    };
+    if (snap.exists()) {
+      await updateDoc(docRef, {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ownerId: uid,
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch {
+    // Non-primary admins or unverified sessions gracefully fall back to server store
+    return false;
+  }
+}
+
+export async function getAdminAccessSnapshot(): Promise<{
+  primaryAdminEmail: string;
+  coAdminEmails: string[];
+  viewerPhones: string[];
+  maxViewers: 3 | 4;
+  allowAnyUserAsViewer: boolean;
+  coAdminCanEditBills: boolean;
+} | null> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'adminAccessSnapshots', 'global_rbac'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      primaryAdminEmail: String(data.primaryAdminEmail || ''),
+      coAdminEmails: Array.isArray(data.coAdminEmails) ? data.coAdminEmails.map(String).slice(0, 2) : [],
+      viewerPhones: Array.isArray(data.viewerPhones) ? data.viewerPhones.map(String).slice(0, 4) : [],
+      maxViewers: data.maxViewers === 3 ? 3 : 4,
+      allowAnyUserAsViewer: Boolean(data.allowAnyUserAsViewer),
+      coAdminCanEditBills: Boolean(data.coAdminCanEditBills),
+    };
+  } catch {
+    return null;
+  }
+}
+

@@ -54,6 +54,7 @@ import {
 } from './DailyPayslipsPanel.tsx';
 import { DeliveryDocumentsPanel } from './DeliveryDocumentsPanel.tsx';
 import { TallyBridgePanel } from './TallyBridgePanel.tsx';
+import { EmployerComplianceVault } from './ComplianceVaultPanel.tsx';
 import {
   WorkFeedbackModal,
   type FeedbackTargetContext,
@@ -69,7 +70,8 @@ type EmployerHomeSection =
   | 'delivery_docs'
   | 'payslips'
   | 'leaderboard'
-  | 'tally';
+  | 'tally'
+  | 'compliance';
 
 interface EmployerWorkspaceProps {
   workspace: WorkspaceBootstrap;
@@ -529,6 +531,18 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
               <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
               <span>Tally Bridge</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setHomeSection('compliance')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer min-h-[40px] ${
+                homeSection === 'compliance'
+                  ? 'bg-emerald-700 text-white'
+                  : 'text-slate-700 hover:bg-emerald-50 hover:text-emerald-900'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <span>Compliance Vault</span>
+            </button>
           </div>
 
           {homeSection === 'catalogue' && (
@@ -601,6 +615,16 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
             <TallyBridgePanel
               workspace={workspace}
               onNotify={(msg) => setBanner(msg)}
+            />
+          )}
+
+          {homeSection === 'compliance' && (
+            <EmployerComplianceVault
+              workspace={workspace}
+              onOpenShiftCopilot={() => {
+                if (!requireEmployerEkyc('launch AI Shift Copilot')) return;
+                onChangeTab('post');
+              }}
             />
           )}
 

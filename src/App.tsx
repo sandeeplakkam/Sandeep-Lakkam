@@ -14,12 +14,14 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  MapPin,
   PhoneCall,
   PlusCircle,
   Scale,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
   User as UserIcon,
   Users,
@@ -40,6 +42,9 @@ import { apiFetch } from './lib/apiClient.ts';
 import type { UserRole, WorkspaceBootstrap } from './types/kaamnear.ts';
 import { AccountDeletionModal } from './components/AccountDeletionModal.tsx';
 import { AdminConsole, type AdminSection } from './components/AdminConsole.tsx';
+import { AiOperationsHub, type HubTab } from './components/AiOperationsHub.tsx';
+import { AiEndToEndGuide, type GuideTargetAction } from './components/AiEndToEndGuide.tsx';
+import { AiVoiceConcierge } from './components/AiVoiceConcierge.tsx';
 import { AuthGate } from './components/AuthGate.tsx';
 import { DailyJobsLogo } from './components/DailyJobsLogo.tsx';
 import { EkycVerificationModal } from './components/EkycVerificationModal.tsx';
@@ -133,6 +138,9 @@ function DailyJobsApp() {
   const [ekycModalOpen, setEkycModalOpen] = useState(false);
   const [ekycReason, setEkycReason] = useState<string | null>(null);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [aiHubOpen, setAiHubOpen] = useState(false);
+  const [aiHubTab, setAiHubTab] = useState<HubTab>('chat');
+  const [aiModalMode, setAiModalMode] = useState<'guide' | 'studio'>('guide');
   const [termsAcceptance, setTermsAcceptance] = useState<TermsAcceptanceRecord | null>(() =>
     getStoredTermsAcceptance()
   );
@@ -141,6 +149,49 @@ function DailyJobsApp() {
     setEkycReason(reason || null);
     setEkycModalOpen(true);
   }, []);
+
+  const handleGuideNavigate = useCallback(
+    (action: GuideTargetAction) => {
+      setAiHubOpen(false);
+      setAdminMode(false);
+      const isWorkerView = activeRole === 'worker';
+      switch (action) {
+        case 'find_job':
+          if (isWorkerView) setEmployeeTab('find');
+          else setEmployerTab('post');
+          break;
+        case 'upload_doc':
+        case 'received_pod':
+          if (isWorkerView) setEmployeeTab('shifts');
+          else setEmployerTab('home');
+          showToast(
+            'Open Delivery Documents to upload Transit DC, Received Copy (POD), or Weighment Slip with AI OCR.'
+          );
+          break;
+        case 'location_map':
+          if (isWorkerView) setEmployeeTab('find');
+          else setEmployerTab('applicants');
+          showToast('Map & live 50m–150m GPS geofence directions are active on this screen.');
+          break;
+        case 'kyc':
+          openEkycModal('Complete Aadhaar OTP, PAN Card, and Face Match verification.');
+          break;
+        case 'bank_details':
+          openEkycModal('Add & verify your Aadhaar-matched Bank Account for settlements.');
+          break;
+        case 'upi_payment':
+          openEkycModal('Add & penny-drop verify your UPI ID for same-day wage payouts.');
+          break;
+        case 'job_confirm':
+        case 'job_complete':
+        case 'rate_review':
+          if (isWorkerView) setEmployeeTab('shifts');
+          else setEmployerTab('applicants');
+          break;
+      }
+    },
+    [activeRole, openEkycModal]
+  );
 
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [toast, setToast] = useState<{
@@ -406,6 +457,11 @@ function DailyJobsApp() {
             );
           }}
         />
+        <AiVoiceConcierge
+          mode="guest"
+          role={intendedPortalRole ?? 'worker'}
+          onSelectGuestRole={(role) => setIntendedPortalRole(role)}
+        />
         {globalSafetyAndLegalOverlays}
       </>
     );
@@ -433,9 +489,9 @@ function DailyJobsApp() {
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'insights', label: 'Insights', icon: MapPin },
     { id: 'access', label: 'Access', icon: KeyRound },
     { id: 'bank_gst', label: 'Bank & GST', icon: Landmark },
-    { id: 'jobs', label: 'Jobs', icon: Briefcase },
     { id: 'ekyc', label: 'eKYC', icon: ShieldCheck },
     { id: 'escrow', label: 'Escrow', icon: IndianRupee },
   ];
@@ -560,8 +616,22 @@ function DailyJobsApp() {
                   })}
           </nav>
 
-          {/* Zone 3: Primary Action & Admin Shortcut */}
+          {/* Zone 3: AI Hub Shortcut, Employee/Employer Switch & Symbol-Only Admin Shortcut */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAiModalMode('guide');
+                setAiHubTab('chat');
+                setAiHubOpen(true);
+              }}
+              aria-label="Open AI Tools"
+              title="Open 10-Step AI Guide, Chat, Voice, OCR & Video"
+              className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-bold text-white bg-gradient-to-r from-indigo-600 via-violet-600 to-emerald-600 hover:opacity-95 rounded-lg transition-opacity shrink-0 cursor-pointer shadow-sm"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>AI</span>
+            </button>
             {hasConsoleAccess && !inAdminConsole && (
               <button
                 type="button"
@@ -569,10 +639,11 @@ function DailyJobsApp() {
                   setAdminMode(true);
                   setAdminSection('overview');
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+                aria-label={isViewerOnly ? 'View Reports Console' : 'Admin Console'}
+                title={isViewerOnly ? 'View Reports Console' : 'Admin Console'}
+                className="inline-flex items-center justify-center w-9 h-9 text-amber-400 bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shrink-0 cursor-pointer shadow-sm"
               >
-                <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                <span>{isViewerOnly ? 'View Reports' : 'Admin Console'}</span>
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
             <button
@@ -637,17 +708,19 @@ function DailyJobsApp() {
                 <button
                   type="button"
                   aria-pressed={inAdminConsole}
+                  aria-label={isViewerOnly ? 'Console (Viewer)' : 'Admin Console'}
+                  title={isViewerOnly ? 'Console (Viewer)' : 'Admin Console'}
                   onClick={() => {
                     setAdminMode(true);
                     setAdminSection('overview');
                   }}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer min-h-[36px] whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer min-h-[36px] ${
                     inAdminConsole
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-slate-900 text-amber-400 shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  {isViewerOnly ? 'Console (Viewer)' : 'Admin Console'}
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -939,6 +1012,138 @@ function DailyJobsApp() {
             showToast(
               '4-Step eKYC Verified! Aadhaar OTP, PAN Card, Aadhaar-Matched Bank & UPI, and Face Match completed.'
             );
+          }}
+        />
+      )}
+
+      {/* Top AI Hub Modal */}
+      {aiHubOpen && workspace && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Daily Jobs AI Hub"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-indigo-50 via-white to-emerald-50">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-indigo-600 to-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 truncate">
+                    Daily Jobs AI — End-to-End Guide &amp; Studio
+                  </div>
+                  <div className="text-[11px] text-slate-600 truncate">
+                    Job search, OCR docs, map route, KYC, bank/UPI, shift completion &amp; verified reviews
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <div
+                  role="tablist"
+                  aria-label="AI mode switcher"
+                  className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={aiModalMode === 'guide'}
+                    onClick={() => setAiModalMode('guide')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                      aiModalMode === 'guide'
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    10-Step AI Guide
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={aiModalMode === 'studio'}
+                    onClick={() => setAiModalMode('studio')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                      aiModalMode === 'studio'
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Chat, Voice &amp; Video
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiHubOpen(false);
+                    setAdminMode(false);
+                    if (isEmployee) {
+                      setEmployeeTab('applications');
+                    } else {
+                      setEmployerTab('home');
+                    }
+                    showToast('Open Delivery Docs or Compliance Vault to auto-scan photos with AI OCR.');
+                  }}
+                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg cursor-pointer"
+                >
+                  <span>AI Photo OCR</span>
+                </button>
+                {hasConsoleAccess && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiHubOpen(false);
+                      setAdminMode(true);
+                      setAdminSection('compliance');
+                    }}
+                    className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+                  >
+                    <span>AI Safety Audit</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAiHubOpen(false)}
+                  aria-label="Close AI Hub"
+                  className="inline-flex items-center justify-center w-8 h-8 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 bg-slate-50">
+              {aiModalMode === 'guide' ? (
+                <AiEndToEndGuide
+                  role={activeRole}
+                  workspace={workspace}
+                  onNavigateAction={handleGuideNavigate}
+                />
+              ) : (
+                <AiOperationsHub
+                  activeRole={activeRole}
+                  initialTab={aiHubTab}
+                  chatMessages={workspace.chatMessages ?? []}
+                  briefingVideos={workspace.briefingVideos ?? []}
+                  onRefresh={loadWorkspace}
+                  onToast={showToast}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!inAdminConsole && workspace && (
+        <AiVoiceConcierge
+          key={activeRole}
+          mode="workspace"
+          role={activeRole}
+          userName={workspace.user.displayName || activeDisplayName}
+          workspace={workspace}
+          onNavigateAction={handleGuideNavigate}
+          onOpenFullGuide={() => {
+            setAiModalMode('guide');
+            setAiHubOpen(true);
           }}
         />
       )}

@@ -19,6 +19,7 @@ import { INDIA_CITIES, JOB_CATEGORIES } from '../db/panIndiaJobsSeed.ts';
 import { HERO_IMAGES } from '../lib/jobVisuals.ts';
 import { ValidatedImage } from './ValidatedImage.tsx';
 import { ComplianceKycCenter } from './ComplianceKycCenter.tsx';
+import { WorkerComplianceVault } from './ComplianceVaultPanel.tsx';
 import type { FeedbackTargetContext } from './WorkFeedbackModal.tsx';
 import { DailyPayslipModal, type DailyPayslipItem } from './DailyPayslipModal.tsx';
 import type { JobApplicationWithJob, WorkspaceBootstrap } from '../types/kaamnear.ts';
@@ -868,6 +869,11 @@ export const EmployeeProfileView: React.FC<{
           </div>
         </form>
       </div>
+
+      <WorkerComplianceVault
+        workspace={workspace}
+        onOpenEkyc={() => setShowComplianceCenter(true)}
+      />
 
       <ComplianceKycCenter
         open={showComplianceCenter}

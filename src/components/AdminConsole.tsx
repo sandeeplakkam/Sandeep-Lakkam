@@ -10,8 +10,10 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  MapPin,
   Pencil,
   RefreshCw,
+  Scale,
   Search,
   ShieldCheck,
   Trash2,
@@ -23,6 +25,8 @@ import { JOB_CATEGORY_GROUPS, getCategoryGroupId } from '../lib/jobSearchSuggest
 import { AdminAccessPanel } from './AdminAccessPanel.tsx';
 import { AdminBankGstPanel } from './AdminBankGstPanel.tsx';
 import { AdminEditRecordModal, type AdminEditTarget } from './AdminEditRecordModal.tsx';
+import { AdminInsightsMap } from './AdminInsightsMap.tsx';
+import { AdminComplianceSentinelPanel } from './ComplianceVaultPanel.tsx';
 import type {
   ActivityLogCategory,
   ActivityLogRecord,
@@ -33,6 +37,8 @@ import type {
 
 export type AdminSection =
   | 'overview'
+  | 'insights'
+  | 'compliance'
   | 'access'
   | 'bank_gst'
   | 'activity'
@@ -62,6 +68,20 @@ const SECTION_META: {
     breadcrumb: 'Overview',
     description: 'Platform-wide job supply, eKYC compliance, small shop onboarding, and escrow settlement.',
     icon: LayoutDashboard,
+  },
+  {
+    id: 'insights',
+    label: 'Insights & Maps',
+    breadcrumb: 'Google Maps Insights',
+    description: 'Interactive Google Maps view of generated jobs and enrolled employers across India with city & conversion analytics.',
+    icon: MapPin,
+  },
+  {
+    id: 'compliance',
+    label: 'Compliance Desk',
+    breadcrumb: 'IT Rules & DPDP Desk',
+    description: 'KYC/BGV matrix, e-Shram 45-day sync, Social Security Fund accrual, GSTR-8/TDS engine, and AI Fraud Sentinel.',
+    icon: Scale,
   },
   {
     id: 'access',
@@ -843,6 +863,43 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           {formatInr(data.metrics.totalAdvancePaidInr ?? 0)}
                         </div>
                       </div>
+                    </div>
+
+                    {/* Google Maps Insights & Compliance Quick Links */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => onChangeSection('insights')}
+                        className="text-left p-4 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 transition-colors cursor-pointer flex items-center justify-between gap-3"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                            <MapPin className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                            <span>Open Google Maps Insights</span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 font-mono tabular-nums">
+                            {data.metrics.totalJobs} jobs generated · {data.metrics.totalWorksites} employers enrolled on map
+                          </div>
+                        </div>
+                        <span className="text-xs font-semibold text-emerald-800 shrink-0">View Map →</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onChangeSection('compliance')}
+                        className="text-left p-4 rounded-xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-50 transition-colors cursor-pointer flex items-center justify-between gap-3"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                            <Scale className="w-4 h-4 text-indigo-700" aria-hidden="true" />
+                            <span>Compliance &amp; IT Rules Sentinel</span>
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            DPDP, e-Shram 45-day sync, GSTR-8 TCS &amp; AI listing safety scan
+                          </div>
+                        </div>
+                        <span className="text-xs font-semibold text-indigo-800 shrink-0">Open Desk →</span>
+                      </button>
                     </div>
 
                     {/* Platform Bank, GST & Billing Quick Card */}
@@ -2029,6 +2086,22 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       </table>
                     </div>
                   </div>
+                )}
+                {/* 1B. GOOGLE MAPS INSIGHTS */}
+                {activeSection === 'insights' && (
+                  <AdminInsightsMap
+                    data={data}
+                    onNotify={onNotify}
+                    onJumpSection={(section) => onChangeSection(section)}
+                  />
+                )}
+                {/* 1C. COMPLIANCE & AI SENTINEL DESK */}
+                {activeSection === 'compliance' && (
+                  <AdminComplianceSentinelPanel
+                    data={data}
+                    canEditData={canEditData}
+                    onNotify={onNotify}
+                  />
                 )}
                 {/* 7. ACCESS & ROLES */}
                 {activeSection === 'access' && (

@@ -129,6 +129,203 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DpdpVaultPref": {
+      "title": "DpdpVaultPref",
+      "description": "Private owner-scoped DPDP Rules 2025 unbundled consents, e-Shram UAN, worker role track, and employer site-safety declarations.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "kycConsent": {
+          "type": "boolean",
+          "description": "Standalone revocable consent for Aadhaar/PAN identity verification."
+        },
+        "bgvConsent": {
+          "type": "boolean",
+          "description": "Standalone revocable consent for e-Courts / police background checks."
+        },
+        "gpsShiftConsent": {
+          "type": "boolean",
+          "description": "Standalone revocable consent for active-shift GPS geofence check-in."
+        },
+        "eshramUan": {
+          "type": "string",
+          "maxLength": 12,
+          "description": "Optional 12-digit e-Shram Universal Account Number."
+        },
+        "roleTrack": {
+          "type": "string",
+          "enum": ["driver", "nurse", "domestic", "promoter"],
+          "description": "Selected risk-tiered credential track."
+        },
+        "antiHarassment": {
+          "type": "boolean",
+          "description": "Employer declaration of anti-harassment and safe site duties."
+        },
+        "zeroCandidateFees": {
+          "type": "boolean",
+          "description": "Employer declaration of zero illegal candidate registration fees."
+        },
+        "dpdpNoScraping": {
+          "type": "boolean",
+          "description": "Employer declaration prohibiting scraping or reselling worker phone numbers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "kycConsent",
+        "bgvConsent",
+        "gpsShiftConsent",
+        "eshramUan",
+        "roleTrack",
+        "antiHarassment",
+        "zeroCandidateFees",
+        "dpdpNoScraping",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GrievanceTicket": {
+      "title": "GrievanceTicket",
+      "description": "IT Rules 2021 grievance redressal ticket with 24h acknowledgment, 24h explicit takedown, 36h govt order, and 15-day resolution tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of ticket creator."
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of reporter."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["fake_job_fee", "impersonation_takedown", "wage_dispute", "govt_order", "safety_harassment", "other"],
+          "description": "Statutory IT Rules 2021 / platform grievance category."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short ticket subject line."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200,
+          "description": "Full complaint description."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "acknowledged", "investigating", "resolved"],
+          "description": "Ticket lifecycle status; resolved is terminal for non-admins."
+        },
+        "aiDraftReply": {
+          "type": "string",
+          "maxLength": 1600,
+          "description": "Optional AI-assisted draft response reviewed by admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "reporterName",
+        "category",
+        "subject",
+        "description",
+        "status",
+        "aiDraftReply",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminAccessSnapshot": {
+      "title": "AdminAccessSnapshot",
+      "description": "Cloud-persisted mirror of the Primary Admin RBAC policy (1 Primary Admin, max 2 Co-Admins/Owners, max 4 phone Viewers).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the Primary Admin who saved this snapshot."
+        },
+        "primaryAdminEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Single Primary Admin email."
+        },
+        "coAdminEmails": {
+          "type": "array",
+          "description": "Up to 2 Co-Admin / Owner emails."
+        },
+        "viewerPhones": {
+          "type": "array",
+          "description": "Up to 4 restricted Viewer phone numbers."
+        },
+        "maxViewers": {
+          "type": "number",
+          "description": "Maximum allowed Viewer phone seats (3 or 4)."
+        },
+        "allowAnyUserAsViewer": {
+          "type": "boolean",
+          "description": "Whether any signed-in user may enter read-only viewer mode."
+        },
+        "coAdminCanEditBills": {
+          "type": "boolean",
+          "description": "Whether Co-Admins can edit billing and Bank/GST settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when snapshot was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when snapshot was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "primaryAdminEmail",
+        "coAdminEmails",
+        "viewerPhones",
+        "maxViewers",
+        "allowAnyUserAsViewer",
+        "coAdminCanEditBills",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -139,6 +336,18 @@
     "/laborComplianceConsents/{userId}": {
       "schema": { "$ref": "#/entities/LaborComplianceConsent" },
       "description": "Private owner-scoped Indian Labor Law and DPDPA 2023 acceptance records keyed by Firebase UID."
+    },
+    "/dpdpVaultPrefs/{userId}": {
+      "schema": { "$ref": "#/entities/DpdpVaultPref" },
+      "description": "Private owner-scoped unbundled DPDP Rules 2025 consents, e-Shram UAN, and employer safety declarations."
+    },
+    "/grievanceTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/GrievanceTicket" },
+      "description": "IT Rules 2021 grievance redressal tickets accessible to ticket owner and verified admin."
+    },
+    "/adminAccessSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/AdminAccessSnapshot" },
+      "description": "Primary-Admin-only durable cloud backup of strict RBAC seat configuration."
     }
   }
 }

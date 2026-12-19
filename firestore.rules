@@ -16,6 +16,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'sandeep.lakkam@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -119,6 +124,146 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDpdpVaultPref(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'kycConsent',
+          'bgvConsent',
+          'gpsShiftConsent',
+          'eshramUan',
+          'roleTrack',
+          'antiHarassment',
+          'zeroCandidateFees',
+          'dpdpNoScraping',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'kycConsent',
+          'bgvConsent',
+          'gpsShiftConsent',
+          'eshramUan',
+          'roleTrack',
+          'antiHarassment',
+          'zeroCandidateFees',
+          'dpdpNoScraping',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.kycConsent is bool
+        && data.bgvConsent is bool
+        && data.gpsShiftConsent is bool
+        && data.eshramUan is string
+        && data.eshramUan.size() <= 12
+        && data.eshramUan.matches('^[0-9]*$')
+        && data.roleTrack is string
+        && data.roleTrack in ['driver', 'nurse', 'domestic', 'promoter']
+        && data.antiHarassment is bool
+        && data.zeroCandidateFees is bool
+        && data.dpdpNoScraping is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGrievanceTicket(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'reporterName',
+          'category',
+          'subject',
+          'description',
+          'status',
+          'aiDraftReply',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'reporterName',
+          'category',
+          'subject',
+          'description',
+          'status',
+          'aiDraftReply',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.reporterName is string
+        && data.reporterName.size() >= 1
+        && data.reporterName.size() <= 120
+        && data.category is string
+        && data.category in [
+          'fake_job_fee',
+          'impersonation_takedown',
+          'wage_dispute',
+          'govt_order',
+          'safety_harassment',
+          'other'
+        ]
+        && data.subject is string
+        && data.subject.size() >= 1
+        && data.subject.size() <= 160
+        && data.description is string
+        && data.description.size() >= 1
+        && data.description.size() <= 1200
+        && data.status is string
+        && data.status in ['open', 'acknowledged', 'investigating', 'resolved']
+        && data.aiDraftReply is string
+        && data.aiDraftReply.size() <= 1600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAccessSnapshot(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'primaryAdminEmail',
+          'coAdminEmails',
+          'viewerPhones',
+          'maxViewers',
+          'allowAnyUserAsViewer',
+          'coAdminCanEditBills',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'primaryAdminEmail',
+          'coAdminEmails',
+          'viewerPhones',
+          'maxViewers',
+          'allowAnyUserAsViewer',
+          'coAdminCanEditBills',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.primaryAdminEmail is string
+        && data.primaryAdminEmail.size() >= 3
+        && data.primaryAdminEmail.size() <= 160
+        && data.coAdminEmails is list
+        && data.coAdminEmails.size() <= 2
+        && (data.coAdminEmails.size() == 0 || data.coAdminEmails[0] is string)
+        && data.viewerPhones is list
+        && data.viewerPhones.size() <= 4
+        && (data.viewerPhones.size() == 0 || data.viewerPhones[0] is string)
+        && data.maxViewers is number
+        && data.maxViewers in [3, 4]
+        && data.allowAnyUserAsViewer is bool
+        && data.coAdminCanEditBills is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Collection 1: Owner-scoped Daily Jobs Workspace & Indian Labor Law records
     match /workspaceRecords/{recordId} {
       allow get: if isSignedIn()
@@ -145,11 +290,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Update status (complete or archive)
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-          ||
-          // Action 2: Edit record details & labor law check
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          || incoming().diff(existing()).affectedKeys().hasOnly([
             'title',
             'summary',
             'externalUrl',
@@ -196,6 +338,109 @@ service cloud.firestore {
           'acceptedPrivacyAndMaps',
           'confirmedAge18Plus',
           'operatingRole',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Collection 3: Private owner-scoped unbundled DPDP Rules 2025 consents & e-Shram UAN
+    match /dpdpVaultPrefs/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (userId == request.auth.uid || isAdmin())
+        && (resource == null || existing().ownerId == request.auth.uid || isAdmin());
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidDpdpVaultPref(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidDpdpVaultPref(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'kycConsent',
+          'bgvConsent',
+          'gpsShiftConsent',
+          'eshramUan',
+          'roleTrack',
+          'antiHarassment',
+          'zeroCandidateFees',
+          'dpdpNoScraping',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Collection 4: IT Rules 2021 Grievance Redressal SLA Tickets
+    match /grievanceTickets/{ticketId} {
+      allow get: if isSignedIn()
+        && isValidId(ticketId)
+        && resource != null
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidGrievanceTicket(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().aiDraftReply == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidGrievanceTicket(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'aiDraftReply', 'updatedAt'])
+        );
+
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Collection 5: Primary-Admin-only RBAC access configuration snapshot
+    match /adminAccessSnapshots/{snapshotId} {
+      allow get: if isAdmin() && isValidId(snapshotId);
+
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(snapshotId)
+        && isValidAdminAccessSnapshot(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(snapshotId)
+        && isValidAdminAccessSnapshot(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'primaryAdminEmail',
+          'coAdminEmails',
+          'viewerPhones',
+          'maxViewers',
+          'allowAnyUserAsViewer',
+          'coAdminCanEditBills',
           'updatedAt'
         ]);
 

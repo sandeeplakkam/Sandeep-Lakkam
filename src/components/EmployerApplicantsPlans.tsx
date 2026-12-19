@@ -26,6 +26,7 @@ import { LegalComplianceModal, type LegalTab } from './LegalComplianceModal.tsx'
 import { HireWithPayModal } from './HireWithPayModal.tsx';
 import { WorkFeedbackModal, type FeedbackTargetContext } from './WorkFeedbackModal.tsx';
 import { UpiEscrowQrCard } from './UpiEscrowQrCard.tsx';
+import { VerifiedShiftReviewsCard } from './VerifiedShiftReviewsCard.tsx';
 
 export const EmployerApplicantsView: React.FC<{
   workspace: WorkspaceBootstrap;
@@ -585,6 +586,12 @@ export const EmployerApplicantsView: React.FC<{
           </div>
         )}
       </div>
+
+      <VerifiedShiftReviewsCard
+        mode="employer"
+        workspace={workspace}
+        onRate={(target) => setFeedbackTarget(target)}
+      />
 
       <HireWithPayModal
         open={hireModalOpen}

@@ -7,8 +7,10 @@ import {
   Download,
   Eye,
   FileText,
+  Loader2,
   Scale,
   Search,
+  Sparkles,
   Trash2,
   Truck,
   Upload,
@@ -123,6 +125,7 @@ export const DeliveryDocumentsPanel: React.FC<DeliveryDocumentsPanelProps> = ({
   } | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [localBanner, setLocalBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -205,6 +208,65 @@ export const DeliveryDocumentsPanel: React.FC<DeliveryDocumentsPanelProps> = ({
       });
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleExtractWithAi = async () => {
+    if (!fileMeta) {
+      notify({ type: 'error', text: 'Attach a photo or PDF first to run AI OCR.' });
+      return;
+    }
+    setExtracting(true);
+    try {
+      const extracted = await apiFetch<{
+        docNumber?: string;
+        partyName?: string;
+        vehicleNumber?: string;
+        lrNumber?: string;
+        godownName?: string;
+        deliveryDate?: string;
+        grossWeightKg?: number | null;
+        tareWeightKg?: number | null;
+        netWeightKg?: number | null;
+        weighbridgeName?: string;
+        receiverName?: string;
+        productDescription?: string;
+        confidenceNote?: string;
+      }>('/api/ai/extract-document', {
+        method: 'POST',
+        body: {
+          docKind: docType,
+          dataUrl: fileMeta.dataUrl,
+          mimeType: fileMeta.mimeType,
+        },
+      });
+
+      if (extracted.docNumber) setDocNumber(extracted.docNumber);
+      if (extracted.partyName) setPartyName(extracted.partyName);
+      if (extracted.vehicleNumber) setVehicleNumber(extracted.vehicleNumber);
+      if (extracted.lrNumber) setLrNumber(extracted.lrNumber);
+      if (extracted.deliveryDate) setDeliveryDate(extracted.deliveryDate);
+      if (extracted.grossWeightKg != null) setGrossWeightKg(String(extracted.grossWeightKg));
+      if (extracted.tareWeightKg != null) setTareWeightKg(String(extracted.tareWeightKg));
+      if (extracted.netWeightKg != null) setNetWeightKg(String(extracted.netWeightKg));
+      if (extracted.weighbridgeName) setWeighbridgeName(extracted.weighbridgeName);
+      if (extracted.receiverName) setReceiverName(extracted.receiverName);
+      if (extracted.productDescription) setProductDescription(extracted.productDescription);
+      if (extracted.godownName) {
+        const match = godownOptions.find((g) =>
+          g.toLowerCase().includes(extracted.godownName!.toLowerCase())
+        );
+        if (match) setGodownName(match);
+      }
+      notify({
+        type: 'success',
+        text: extracted.confidenceNote || 'AI OCR auto-filled document fields — please verify before saving.',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not extract fields from the image.';
+      notify({ type: 'error', text: msg });
+    } finally {
+      setExtracting(false);
+    }
   };
 
   const resetForm = () => {
@@ -712,6 +774,21 @@ export const DeliveryDocumentsPanel: React.FC<DeliveryDocumentsPanelProps> = ({
                 <Camera className="w-4 h-4 text-[#0F7B58]" aria-hidden="true" />
                 <span>{fileMeta ? 'Change File' : 'Snap Photo / Choose PDF'}</span>
               </button>
+              {fileMeta && (
+                <button
+                  type="button"
+                  disabled={extracting}
+                  onClick={() => void handleExtractWithAi()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 disabled:opacity-60 rounded-lg cursor-pointer min-h-[38px]"
+                >
+                  {extracting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  <span>{extracting ? 'Reading…' : 'Auto-Read Photo (AI)'}</span>
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={submitting}

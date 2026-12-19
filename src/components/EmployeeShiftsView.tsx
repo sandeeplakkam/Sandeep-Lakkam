@@ -21,6 +21,7 @@ import type { FeedbackTargetContext } from './WorkFeedbackModal.tsx';
 import { DailyPayslipModal, type DailyPayslipItem } from './DailyPayslipModal.tsx';
 import { DeliveryDocumentsPanel } from './DeliveryDocumentsPanel.tsx';
 import { HowItWorksPictureStrip } from './VisualDescriptionStory.tsx';
+import { VerifiedShiftReviewsCard } from './VerifiedShiftReviewsCard.tsx';
 
 interface EmployeeShiftsViewProps {
   workspace: WorkspaceBootstrap;
@@ -1025,6 +1026,18 @@ export const EmployeeShiftsView: React.FC<EmployeeShiftsViewProps> = ({
           })}
         </div>
       </div>
+
+      <VerifiedShiftReviewsCard
+        mode="worker"
+        workspace={workspace}
+        onRate={(target) => {
+          if (onRateEmployer) {
+            onRateEmployer(target);
+          } else {
+            onNotify({ type: 'error', text: 'Open a completed shift payslip to submit a rating.' });
+          }
+        }}
+      />
 
       <DailyPayslipModal
         slip={activeSlip}

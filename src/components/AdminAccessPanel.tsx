@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient.ts';
+import { saveAdminAccessSnapshot } from '../lib/firestoreWorkspace.ts';
 import type { AdminAccessConfig, AdminAccessRole, ViewerEntry } from '../types/kaamnear.ts';
 
 interface AdminAccessPanelProps {
@@ -202,8 +203,16 @@ export const AdminAccessPanel: React.FC<AdminAccessPanelProps> = ({
         },
       });
       setForm(updated);
+      void saveAdminAccessSnapshot({
+        primaryAdminEmail: updated.primaryAdminEmail,
+        coAdminEmails: updated.coAdminEmails,
+        viewerPhones: updated.viewerEntries.map((v) => v.phone),
+        maxViewers: updated.maxViewers,
+        allowAnyUserAsViewer: updated.allowAnyUserAsViewer,
+        coAdminCanEditBills: updated.coAdminCanEditBills,
+      });
       await onSaved(updated);
-      onNotify('Access control rules saved successfully.', 'success');
+      onNotify('Access control rules saved & backed up to cloud.', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to save access control configuration.';
       setFormError(msg);

@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import type { GroundingCitation, ParsedShiftDraft } from '../types/kaamnear.ts';
 
 let cachedClient: GoogleGenAI | null = null;
+let cachedAudioClient: GoogleGenAI | null = null;
 
 export function getGeminiClient(): GoogleGenAI {
   if (!cachedClient) {
@@ -15,6 +16,22 @@ export function getGeminiClient(): GoogleGenAI {
     });
   }
   return cachedClient;
+}
+
+// Audio transcription and TTS require v1beta (SDK 3.0+ defaults to v1).
+export function getAudioGeminiClient(): GoogleGenAI {
+  if (!cachedAudioClient) {
+    cachedAudioClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedAudioClient;
 }
 
 export const ALLOWED_CHAT_MODELS = [
@@ -716,6 +733,610 @@ Rules:
     searchSummary:
       parsed.searchSummary?.trim() ||
       `Found ${jobs.length} live Indian job listings from web search for "${cleanQuery}" in ${cleanCity}.`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Multimodal Document OCR Auto-Extraction (gemini-helium)
+// ---------------------------------------------------------------------------
+export type ExtractableDocKind =
+  | 'aadhaar'
+  | 'pan'
+  | 'dl'
+  | 'transit_dc'
+  | 'received_copy'
+  | 'weighment_slip';
+
+export interface ExtractedDocumentFields {
+  docKind: ExtractableDocKind;
+  docNumber: string;
+  partyName: string;
+  vehicleNumber: string;
+  lrNumber: string;
+  godownName: string;
+  deliveryDate: string;
+  grossWeightKg: number | null;
+  tareWeightKg: number | null;
+  netWeightKg: number | null;
+  weighbridgeName: string;
+  receiverName: string;
+  productDescription: string;
+  fullName: string;
+  idLast4: string;
+  panNumber: string;
+  dlNumber: string;
+  dob: string;
+  confidenceNote: string;
+}
+
+export async function extractDocumentFieldsFromImage(params: {
+  imageBase64: string;
+  mimeType: string;
+  docKind: ExtractableDocKind;
+}): Promise<ExtractedDocumentFields> {
+  const ai = getGeminiClient();
+  const safeMime =
+    params.mimeType === 'image/png' || params.mimeType === 'image/webp' || params.mimeType === 'application/pdf'
+      ? params.mimeType
+      : 'image/jpeg';
+
+  const promptByKind: Record<ExtractableDocKind, string> = {
+    transit_dc:
+      'Extract Indian Transit Delivery Challan (DC) fields: DC/challan number (docNumber), buyer/party name (partyName), vehicle registration number (vehicleNumber), LR/E-Way Bill number (lrNumber), godown/dispatch warehouse (godownName), date in YYYY-MM-DD (deliveryDate), item description (productDescription), and gross/tare/net weight in kg if printed.',
+    received_copy:
+      'Extract Indian Signed Proof of Delivery (POD / Received Copy) fields: POD/challan number (docNumber), party/store name (partyName), vehicle number (vehicleNumber), receiver name from stamp/signature (receiverName), date in YYYY-MM-DD (deliveryDate), product description, and any weight/shortage notes in confidenceNote.',
+    weighment_slip:
+      'Extract Indian Dharam Kanta / Weighment Slip fields: slip number (docNumber), weighbridge/kanta name (weighbridgeName), vehicle number (vehicleNumber), party name (partyName), date in YYYY-MM-DD (deliveryDate), grossWeightKg (number), tareWeightKg (number), netWeightKg (number), and material (productDescription).',
+    aadhaar:
+      'Extract non-sensitive masked fields from this Indian Aadhaar card photo: holder full name (fullName), ONLY the last 4 digits of Aadhaar (idLast4), and year/date of birth (dob). Never return the full 12-digit Aadhaar number.',
+    pan: 'Extract Indian PAN card fields: holder full name (fullName), 10-character PAN number (panNumber), and date of birth (dob).',
+    dl: 'Extract Indian Driving Licence fields: holder full name (fullName), DL number (dlNumber), and date of birth (dob).',
+  };
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-helium',
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: safeMime,
+            data: params.imageBase64,
+          },
+        },
+        {
+          text: `${promptByKind[params.docKind]} Use empty string "" for text fields that are not visible, and omit numeric weights when not visible. Do not hallucinate values.`,
+        },
+      ],
+    },
+    config: {
+      systemInstruction:
+        'You are an accurate Indian logistics & KYC document OCR extractor. Read printed and handwritten text carefully and output strict JSON only.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          docNumber: { type: Type.STRING },
+          partyName: { type: Type.STRING },
+          vehicleNumber: { type: Type.STRING },
+          lrNumber: { type: Type.STRING },
+          godownName: { type: Type.STRING },
+          deliveryDate: { type: Type.STRING },
+          grossWeightKg: { type: Type.NUMBER },
+          tareWeightKg: { type: Type.NUMBER },
+          netWeightKg: { type: Type.NUMBER },
+          weighbridgeName: { type: Type.STRING },
+          receiverName: { type: Type.STRING },
+          productDescription: { type: Type.STRING },
+          fullName: { type: Type.STRING },
+          idLast4: { type: Type.STRING },
+          panNumber: { type: Type.STRING },
+          dlNumber: { type: Type.STRING },
+          dob: { type: Type.STRING },
+          confidenceNote: { type: Type.STRING },
+        },
+        required: ['docNumber', 'confidenceNote'],
+      },
+    },
+  });
+
+  const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<string, unknown>;
+  const str = (v: unknown, max = 160) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const numOrNull = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 && n < 500000 ? Number(n.toFixed(2)) : null;
+  };
+  const gross = numOrNull(parsed.grossWeightKg);
+  const tare = numOrNull(parsed.tareWeightKg);
+  let net = numOrNull(parsed.netWeightKg);
+  if (net == null && gross != null && tare != null && gross >= tare) {
+    net = Number((gross - tare).toFixed(2));
+  }
+
+  return {
+    docKind: params.docKind,
+    docNumber: str(parsed.docNumber, 64),
+    partyName: str(parsed.partyName, 120),
+    vehicleNumber: str(parsed.vehicleNumber, 24).toUpperCase(),
+    lrNumber: str(parsed.lrNumber, 64),
+    godownName: str(parsed.godownName, 100),
+    deliveryDate: /^\d{4}-\d{2}-\d{2}$/.test(str(parsed.deliveryDate, 12))
+      ? str(parsed.deliveryDate, 12)
+      : '',
+    grossWeightKg: gross,
+    tareWeightKg: tare,
+    netWeightKg: net,
+    weighbridgeName: str(parsed.weighbridgeName, 120),
+    receiverName: str(parsed.receiverName, 100),
+    productDescription: str(parsed.productDescription, 180),
+    fullName: str(parsed.fullName, 120),
+    idLast4: str(parsed.idLast4, 4).replace(/\D/g, '').slice(-4),
+    panNumber: str(parsed.panNumber, 10).toUpperCase(),
+    dlNumber: str(parsed.dlNumber, 24).toUpperCase(),
+    dob: str(parsed.dob, 24),
+    confidenceNote: str(parsed.confidenceNote, 240) || 'Extracted with AI OCR — please verify before saving.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// IT Rules 2021 Safety Risk Scoring & Grievance Draft Reply (gemini-helium)
+// ---------------------------------------------------------------------------
+export interface ListingSafetyAuditResult {
+  riskLevel: 'low' | 'medium' | 'high';
+  score: number;
+  flags: string[];
+  recommendation: string;
+}
+
+export async function auditJobListingSafety(listingsSummary: string): Promise<ListingSafetyAuditResult> {
+  const ai = getGeminiClient();
+  const response = await ai.models.generateContent({
+    model: 'gemini-helium',
+    contents: `Audit these Indian hyperlocal job listings for compliance with IT Rules 2021 Rule 3(1)(b)(ii) (no fake jobs, zero candidate registration fees/deposits, no extortion, no adult/unlawful solicitation, no misleading wages):\n\n${listingsSummary.slice(0, 6000)}`,
+    config: {
+      systemInstruction:
+        'You are a strict Indian Trust & Safety compliance auditor. Return structured JSON with riskLevel ("low" | "medium" | "high"), numeric score (0-100 where 100 is highest risk), concise flags list, and a 1-sentence recommendation.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          riskLevel: { type: Type.STRING },
+          score: { type: Type.INTEGER },
+          flags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          recommendation: { type: Type.STRING },
+        },
+        required: ['riskLevel', 'score', 'flags', 'recommendation'],
+      },
+    },
+  });
+
+  const parsed = JSON.parse((response.text ?? '{}').trim()) as Partial<ListingSafetyAuditResult>;
+  const level =
+    parsed.riskLevel === 'high' || parsed.riskLevel === 'medium' ? parsed.riskLevel : 'low';
+  return {
+    riskLevel: level,
+    score: Math.min(100, Math.max(0, Math.round(Number(parsed.score) || 8))),
+    flags: Array.isArray(parsed.flags) ? parsed.flags.map(String).slice(0, 6) : [],
+    recommendation:
+      String(parsed.recommendation || 'All scanned listings comply with IT Rules 2021 safe harbour baselines.').slice(0, 260),
+  };
+}
+
+export async function draftGrievanceResponse(params: {
+  subject: string;
+  description: string;
+  category: string;
+}): Promise<string> {
+  const ai = getGeminiClient();
+  const slaNote =
+    params.category === 'impersonation_takedown'
+      ? '24-hour expedited takedown SLA'
+      : params.category === 'govt_order'
+        ? '36-hour government order compliance SLA'
+        : '24-hour acknowledgment and 15-day resolution SLA';
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-helium',
+    contents: `Draft a calm, polite, legally sound Grievance Officer acknowledgment & next-steps reply under India's IT Rules 2021 (${slaNote}). Keep it under 90 words.\n\nCategory: ${params.category}\nSubject: ${params.subject}\nDetails: ${params.description.slice(0, 800)}`,
+    config: {
+      systemInstruction:
+        'You write concise, empathetic first-pass replies for an Indian platform Grievance Redressal Officer. Never admit unverified legal liability; clearly state the ticket acknowledgment, applicable IT Rules 2021 SLA, and 72-hour record preservation notice.',
+    },
+  });
+
+  return (response.text ?? '').trim().slice(0, 1500);
+}
+
+// ---------------------------------------------------------------------------
+// AI End-to-End Journey Concierge (Find Job -> Doc -> Map -> KYC -> Bank ->
+// Confirm -> Complete -> UPI -> Received/POD -> Star Rating & Review)
+// ---------------------------------------------------------------------------
+export type JourneyStepKey =
+  | 'general'
+  | 'find_job'
+  | 'upload_doc'
+  | 'location_map'
+  | 'kyc'
+  | 'bank_details'
+  | 'job_confirm'
+  | 'job_complete'
+  | 'upi_payment'
+  | 'received_pod'
+  | 'rate_review';
+
+export interface JourneyAssistResult {
+  headline: string;
+  steps: string[];
+  tip: string;
+  recommendedStep: JourneyStepKey;
+}
+
+export async function assistEndToEndJourney(params: {
+  role: 'worker' | 'employer';
+  stepKey: JourneyStepKey;
+  question: string;
+  progressSummary: string;
+  language?: string;
+}): Promise<JourneyAssistResult> {
+  const ai = getGeminiClient();
+  const langLabel = params.language && params.language !== 'en' ? params.language : 'English';
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-helium',
+    contents: `You are the Daily Jobs End-to-End AI Guide for India. Help this ${
+      params.role === 'employer' ? 'Employer (Shop/Site Manager)' : 'Worker (Employee/Partner)'
+    } complete their task clearly in ${langLabel}.
+
+Current Step Focus: ${params.stepKey}
+Live User Progress Snapshot:
+${params.progressSummary.slice(0, 1500)}
+
+User Request: "${(params.question || `Guide me step-by-step on ${params.stepKey}`).slice(0, 600)}"
+
+All 10 stages supported by this app:
+1. find_job — 5 km radar / Pan-India job search & posting
+2. upload_doc — Transit DC, Signed Received Copy (POD), Weighment Slip + AI Photo OCR
+3. location_map — Site GPS pin, 50m-150m geofence, Google Maps directions link
+4. kyc — Aadhaar e-KYC (18+), PAN (0% TDS up to ₹5L), Face Match, e-Shram UAN
+5. bank_details — IFSC lookup, bank account number, Aadhaar name match
+6. job_confirm — Accept shift / lock slot / 4-digit OTP handshake
+7. job_complete — Dual GPS + OTP + selfie check-in and complete shift
+8. upi_payment — Verified UPI ID for same-day wage payout or PA escrow pre-fund
+9. received_pod — Signed received copy / daily payslip & settlement receipt
+10. rate_review — Mutual 1-5 star rating and verified completed-shift feedback
+
+Return strict JSON:
+- headline: short encouraging title (<= 90 chars)
+- steps: 3 to 5 crisp numbered-action sentences the user can tap and do right now
+- tip: 1 short practical India compliance/safety/payment tip
+- recommendedStep: one of the exact step keys above`,
+    config: {
+      systemInstruction:
+        'You give practical, friendly, zero-jargon step-by-step guidance for Indian frontline workers and local employers using Daily Jobs. Never invent phone numbers or promise unauthorized payouts.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          headline: { type: Type.STRING },
+          steps: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          tip: { type: Type.STRING },
+          recommendedStep: { type: Type.STRING },
+        },
+        required: ['headline', 'steps', 'tip', 'recommendedStep'],
+      },
+    },
+  });
+
+  const parsed = JSON.parse((response.text ?? '{}').trim()) as Partial<JourneyAssistResult>;
+  const allowedSteps = new Set<JourneyStepKey>([
+    'general',
+    'find_job',
+    'upload_doc',
+    'location_map',
+    'kyc',
+    'bank_details',
+    'job_confirm',
+    'job_complete',
+    'upi_payment',
+    'received_pod',
+    'rate_review',
+  ]);
+
+  return {
+    headline: String(parsed.headline || 'Your Next Step on Daily Jobs').slice(0, 120),
+    steps:
+      Array.isArray(parsed.steps) && parsed.steps.length > 0
+        ? parsed.steps.map((s) => String(s).trim().slice(0, 220)).slice(0, 5)
+        : [
+            'Open the highlighted step below to continue.',
+            'Complete any pending KYC, Bank, or UPI fields for instant payouts.',
+            'Attach clear photos so AI Photo OCR can fill details automatically.',
+          ],
+    tip: String(
+      parsed.tip || 'Keep your Aadhaar, PAN, and verified UPI linked so same-day payouts arrive with 0% TDS up to ₹5L.'
+    ).slice(0, 220),
+    recommendedStep: allowedSteps.has(parsed.recommendedStep as JourneyStepKey)
+      ? (parsed.recommendedStep as JourneyStepKey)
+      : params.stepKey,
+  };
+}
+
+export async function polishShiftReviewComment(params: {
+  reviewerRole: 'employer' | 'worker';
+  rating: number;
+  tags: string[];
+  draftNote: string;
+  targetName: string;
+  workTitle: string;
+}): Promise<string> {
+  const ai = getGeminiClient();
+  const response = await ai.models.generateContent({
+    model: 'gemini-helium',
+    contents: `Write a short, respectful, factual verified completed-shift review comment (max 240 characters, plain text, no quotes or hashtags).
+Reviewer role: ${params.reviewerRole}
+Rating: ${params.rating}/5 stars
+Target: ${params.targetName}
+Shift: ${params.workTitle}
+Selected tags: ${params.tags.join(', ') || 'None'}
+User rough note: "${params.draftNote.slice(0, 300)}"`,
+    config: {
+      systemInstruction:
+        'You polish Indian workplace shift reviews into clear, fair, professional 1-2 sentence remarks. Never invent facts not implied by the rating, tags, or note.',
+    },
+  });
+
+  return (response.text ?? '').trim().replace(/^["']|["']$/g, '').slice(0, 380);
+}
+
+export type VoiceLangCode = 'en' | 'hi' | 'te' | 'ta' | 'kn' | 'mr' | 'bn' | 'gu';
+
+const VOICE_LANG_NAMES: Record<VoiceLangCode, { english: string; locale: string }> = {
+  en: { english: 'English (India)', locale: 'en-IN' },
+  hi: { english: 'Hindi', locale: 'hi-IN' },
+  te: { english: 'Telugu', locale: 'te-IN' },
+  ta: { english: 'Tamil', locale: 'ta-IN' },
+  kn: { english: 'Kannada', locale: 'kn-IN' },
+  mr: { english: 'Marathi', locale: 'mr-IN' },
+  bn: { english: 'Bengali', locale: 'bn-IN' },
+  gu: { english: 'Gujarati', locale: 'gu-IN' },
+};
+
+const ALLOWED_VOICE_LANGS = new Set<VoiceLangCode>([
+  'en',
+  'hi',
+  'te',
+  'ta',
+  'kn',
+  'mr',
+  'bn',
+  'gu',
+]);
+
+export interface VoiceGuideTurnResult {
+  transcript: string;
+  detectedLanguage: VoiceLangCode;
+  spokenReply: string;
+  headline: string;
+  nextSteps: string[];
+  suggestedAction: JourneyStepKey;
+  suggestedActionLabel: string;
+  quickReplies: string[];
+}
+
+export async function transcribeVoiceAudio(
+  base64Audio: string,
+  mimeType: string
+): Promise<string> {
+  const audioAi = getAudioGeminiClient();
+  const cleanMime = mimeType.split(';')[0].trim() || 'audio/webm';
+  const interaction = await audioAi.interactions.create({
+    model: 'gemini-3.5-transcribe',
+    input: [
+      {
+        type: 'audio',
+        data: base64Audio,
+        mime_type: cleanMime,
+      },
+      {
+        type: 'text',
+        text: 'Transcribe this Indian-accented voice message accurately in its original spoken language and script (English, Hindi, Telugu, Tamil, Kannada, Marathi, Bengali, or Gujarati). Output only the transcript.',
+      },
+    ],
+    store: false,
+  });
+  return (interaction.output_text ?? '').trim();
+}
+
+export async function synthesizeVoiceReply(
+  text: string,
+  language: VoiceLangCode
+): Promise<{ audioBase64: string; mimeType: string } | null> {
+  const cleanText = text.trim().slice(0, 600);
+  if (!cleanText) return null;
+  const audioAi = getAudioGeminiClient();
+  const meta = VOICE_LANG_NAMES[language] ?? VOICE_LANG_NAMES.en;
+  const interaction = await audioAi.interactions.create({
+    model: 'gemini-3.8-flash-lite-tts',
+    input: [
+      {
+        type: 'text',
+        text: cleanText,
+        annotations: [
+          {
+            type: 'speech_metadata',
+            style: 'Warm, friendly, clear, encouraging Indian customer guide speaking slowly enough to follow easily',
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: [
+        {
+          language: meta.locale,
+          voice: 'Kore',
+        },
+      ],
+    },
+    store: false,
+  });
+  const audio = interaction.output_audio;
+  if (!audio?.data) return null;
+  return {
+    audioBase64: audio.data,
+    mimeType: audio.mime_type || 'audio/wav',
+  };
+}
+
+export async function converseVoiceGuide(params: {
+  role: 'worker' | 'employer';
+  userName?: string;
+  transcript: string;
+  currentLanguage: VoiceLangCode;
+  progressSummary: string;
+  history: Array<{ speaker: 'ai' | 'user'; text: string }>;
+}): Promise<VoiceGuideTurnResult> {
+  const ai = getGeminiClient();
+  const currentMeta = VOICE_LANG_NAMES[params.currentLanguage] ?? VOICE_LANG_NAMES.en;
+  const roleLabel =
+    params.role === 'employer'
+      ? 'Employer (Shop Owner / Site Manager / Logistics Manager)'
+      : 'Employee (Daily-Wage Worker / Driver / Promoter / Helper)';
+
+  const recentHistory = params.history
+    .slice(-6)
+    .map((m) => `${m.speaker === 'ai' ? 'Guide' : 'User'}: ${m.text.slice(0, 260)}`)
+    .join('\n');
+
+  const prompt = `You are the live welcoming voice AI guide for Daily Jobs India.
+User role: ${roleLabel}
+User name: ${params.userName || 'Friend'}
+Currently selected app language: ${currentMeta.english} (${params.currentLanguage})
+
+Live 10-step app progress for this user:
+${params.progressSummary.slice(0, 1400)}
+
+Recent conversation:
+${recentHistory || '(Opening greeting turn)'}
+
+User just said / typed:
+"${params.transcript.slice(0, 600)}"
+
+Your task:
+1. Detect the language the user actually spoke or wrote from these 8 codes ONLY:
+   en (English), hi (Hindi / Hinglish), te (Telugu / Tenglish), ta (Tamil / Tanglish), kn (Kannada), mr (Marathi), bn (Bengali), gu (Gujarati).
+   If unclear, keep "${params.currentLanguage}".
+2. Reply ENTIRELY in that detected language using natural, warm, respectful native script (or simple Romanized English if code is "en").
+3. Keep "spokenReply" crisp (1 to 3 short spoken sentences, friendly, NO markdown, NO bullet symbols, NO emojis) so it sounds great read aloud.
+4. Provide 2 to 3 short actionable "nextSteps".
+5. Choose the single best "suggestedAction" key from:
+   general | find_job | upload_doc | location_map | kyc | bank_details | job_confirm | job_complete | upi_payment | received_pod | rate_review
+   where:
+   - find_job: finding/posting shifts or jobs
+   - upload_doc: uploading Transit DC, Weighment Slip, or ID with AI OCR
+   - location_map: site location pin, 50m-150m geofence, Google Maps directions
+   - kyc: Aadhaar OTP, PAN (0% TDS <= ₹5L), Face Match, e-Shram UAN
+   - bank_details: bank account & IFSC upload
+   - job_confirm: accepting shift / OTP handshake
+   - job_complete: checking in & completing shift
+   - upi_payment: adding UPI ID or pre-funding PA escrow
+   - received_pod: signed Received Copy / POD / Daily Payslip
+   - rate_review: 1-5 star rating & verified shift feedback
+6. Provide a short button label in the detected language for "suggestedActionLabel" (2-4 words).
+7. Provide 3 short follow-up voice prompts in the detected language for "quickReplies" (2-5 words each).`;
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    input: prompt,
+    system_instruction:
+      'You are a warm, fast, multilingual Indian voice concierge for Daily Jobs. Always greet politely, adapt immediately to the user language, and give clear step-by-step guidance across all 10 platform workflows without jargon.',
+    generation_config: { thinking_level: 'low' },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          detectedLanguage: { type: 'string' },
+          spokenReply: { type: 'string' },
+          headline: { type: 'string' },
+          nextSteps: { type: 'array', items: { type: 'string' } },
+          suggestedAction: { type: 'string' },
+          suggestedActionLabel: { type: 'string' },
+          quickReplies: { type: 'array', items: { type: 'string' } },
+        },
+        required: [
+          'detectedLanguage',
+          'spokenReply',
+          'headline',
+          'nextSteps',
+          'suggestedAction',
+          'suggestedActionLabel',
+          'quickReplies',
+        ],
+      },
+    },
+    store: false,
+  });
+
+  const rawText = (interaction.output_text ?? '{}').trim();
+  let parsed: Partial<VoiceGuideTurnResult> = {};
+  try {
+    parsed = JSON.parse(rawText) as Partial<VoiceGuideTurnResult>;
+  } catch {
+    parsed = {};
+  }
+
+  const rawLang = String(parsed.detectedLanguage || '').toLowerCase().slice(0, 2) as VoiceLangCode;
+  const detectedLanguage: VoiceLangCode = ALLOWED_VOICE_LANGS.has(rawLang)
+    ? rawLang
+    : params.currentLanguage;
+
+  const allowedActions = new Set<JourneyStepKey>([
+    'general',
+    'find_job',
+    'upload_doc',
+    'location_map',
+    'kyc',
+    'bank_details',
+    'job_confirm',
+    'job_complete',
+    'upi_payment',
+    'received_pod',
+    'rate_review',
+  ]);
+  const suggestedAction: JourneyStepKey = allowedActions.has(
+    parsed.suggestedAction as JourneyStepKey
+  )
+    ? (parsed.suggestedAction as JourneyStepKey)
+    : 'find_job';
+
+  return {
+    transcript: params.transcript,
+    detectedLanguage,
+    spokenReply: String(
+      parsed.spokenReply ||
+        `Hello! I am your Daily Jobs voice guide. Tell me what you need help with today—jobs, documents, KYC, bank, UPI, or map directions.`
+    ).slice(0, 480),
+    headline: String(parsed.headline || 'Daily Jobs Voice Guide').slice(0, 100),
+    nextSteps:
+      Array.isArray(parsed.nextSteps) && parsed.nextSteps.length > 0
+        ? parsed.nextSteps.map((s) => String(s).trim().slice(0, 180)).slice(0, 3)
+        : [
+            'Tell me your goal in your preferred language.',
+            'Tap the action button below to jump straight to that screen.',
+          ],
+    suggestedAction,
+    suggestedActionLabel: String(parsed.suggestedActionLabel || 'Open Step').slice(0, 36),
+    quickReplies:
+      Array.isArray(parsed.quickReplies) && parsed.quickReplies.length > 0
+        ? parsed.quickReplies.map((s) => String(s).trim().slice(0, 48)).slice(0, 3)
+        : [],
   };
 }
 
