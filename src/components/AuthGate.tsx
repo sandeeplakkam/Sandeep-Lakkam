@@ -56,6 +56,7 @@ interface AuthGateProps {
   onOpenPoliceHelpline?: () => void;
   onOpenLegalTab?: (tab: LegalTab) => void;
   onPhoneSessionReady?: (session: PhoneOtpSession, intendedRole: UserRole) => void;
+  onRequestAdminLogin?: () => void;
 }
 
 const GoogleGIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4 shrink-0' }) => (
@@ -85,6 +86,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   onOpenPoliceHelpline,
   onOpenLegalTab,
   onPhoneSessionReady,
+  onRequestAdminLogin,
 }) => {
   const { lang, setLang, t } = useI18n();
   const [portalChoice, setPortalChoice] = useState<UserRole>(selectedPortalRole);
@@ -151,6 +153,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     } finally {
       setSigningIn(false);
     }
+  };
+
+  const handleAdminConsoleSignIn = async () => {
+    onRequestAdminLogin?.();
+    await handleGoogleSignIn();
   };
 
   const handleSendPhoneOtp = async () => {
@@ -348,12 +355,21 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <PWAInstallButton />
             <button
               type="button"
+              onClick={handleAdminConsoleSignIn}
+              disabled={signingIn}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer shadow-xs"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>Admin Console</span>
+            </button>
+            <button
+              type="button"
               onClick={handleGoogleSignIn}
               disabled={signingIn}
               className="inline-flex items-center justify-center gap-2.5 px-4 py-2 text-sm font-medium text-[#3C4043] bg-white hover:bg-[#F8FAFD] border border-[#DADCE0] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer shadow-xs"
             >
               <GoogleGIcon />
-              <span>{signingIn ? t.signingIn : t.signInGoogle}</span>
+              <span className="hidden sm:inline">{signingIn ? t.signingIn : t.signInGoogle}</span>
             </button>
           </div>
         </div>
@@ -482,6 +498,27 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>GST / Kirana Ready</span>
               </div>
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
+            <div className="flex items-center gap-2.5 text-xs text-slate-600">
+              <div className="w-8 h-8 rounded-lg bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
+                <Landmark className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <span className="font-bold text-slate-900">Platform Admin Console</span>
+                <span className="text-slate-500"> · Update Bank, GSTIN, Escrow UPI, eKYC, Jobs, Users &amp; Shops</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleAdminConsoleSignIn}
+              disabled={signingIn}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer min-h-[40px]"
+            >
+              <ShieldCheck className="w-4 h-4 text-amber-400" aria-hidden="true" />
+              <span>{signingIn ? 'Opening Admin…' : 'Sign in to Admin Console'}</span>
             </button>
           </div>
         </section>

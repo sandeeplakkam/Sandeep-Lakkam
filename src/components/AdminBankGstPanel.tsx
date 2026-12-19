@@ -14,6 +14,7 @@ import type { PlatformBankGstConfig } from '../types/kaamnear.ts';
 
 interface AdminBankGstPanelProps {
   settings: PlatformBankGstConfig | undefined;
+  readOnly?: boolean;
   onSaved: (updated: PlatformBankGstConfig) => Promise<void>;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
@@ -48,6 +49,7 @@ const EMPTY_FORM: PlatformBankGstConfig = {
 
 export const AdminBankGstPanel: React.FC<AdminBankGstPanelProps> = ({
   settings,
+  readOnly = false,
   onSaved,
   onNotify,
 }) => {
@@ -90,6 +92,7 @@ export const AdminBankGstPanel: React.FC<AdminBankGstPanelProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setSaving(true);
     setFormError(null);
     try {
@@ -130,15 +133,26 @@ export const AdminBankGstPanel: React.FC<AdminBankGstPanelProps> = ({
             </p>
           )}
         </div>
-        <button
-          type="submit"
-          disabled={saving}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-[#0B224B] hover:bg-[#143570] rounded-lg cursor-pointer disabled:opacity-60 shrink-0"
-        >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          <span>{saving ? 'Saving Details…' : 'Save Bank & GST Settings'}</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-[#0B224B] hover:bg-[#143570] rounded-lg cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>{saving ? 'Saving Details…' : 'Save Bank & GST Settings'}</span>
+          </button>
+        )}
       </div>
+
+      {readOnly && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"
+        >
+          Read-Only Mode: Only the single Primary Admin can edit Bank, GST &amp; Billing settings. You can view and download all details.
+        </div>
+      )}
 
       {formError && (
         <div role="alert" className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
@@ -146,6 +160,7 @@ export const AdminBankGstPanel: React.FC<AdminBankGstPanelProps> = ({
         </div>
       )}
 
+      <fieldset disabled={readOnly} className="space-y-6 disabled:opacity-90">
       {/* Section 1: Company & GST Details */}
       <section className="border border-slate-200 rounded-xl p-5 space-y-4 bg-white">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
@@ -466,16 +481,19 @@ export const AdminBankGstPanel: React.FC<AdminBankGstPanelProps> = ({
             <Building2 className="w-3.5 h-3.5 text-slate-400" />
             <span>Every update is server-validated and logged in the Live Activity Feed.</span>
           </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer disabled:opacity-60"
-          >
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>{saving ? 'Saving…' : 'Update All Bank & GST Details'}</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>{saving ? 'Saving…' : 'Update All Bank & GST Details'}</span>
+            </button>
+          )}
         </div>
       </section>
+      </fieldset>
     </form>
   );
 };

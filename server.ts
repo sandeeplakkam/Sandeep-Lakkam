@@ -6,7 +6,17 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Modality, type LiveServerMessage } from '@google/genai';
 import { adminAuth } from './src/lib/firebase-admin.ts';
-import { isAdminUser, requireAdmin, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  canUserEditBills,
+  getUserAccessRole,
+  isAdminUser,
+  requireAdmin,
+  requireAuth,
+  requireBillEditor,
+  requireConsoleRead,
+  requirePrimaryAdmin,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 import {
   acceptShiftAssignment,
   acknowledgeTrainingMaterial,
@@ -80,11 +90,18 @@ import {
   validatePanNumber,
 } from './src/lib/indianKycValidation.ts';
 import { registerAdminSocket, unregisterAdminSocket } from './src/lib/adminEventBus.ts';
-import { issueServerPhoneOtp, verifyServerPhoneOtp } from './src/lib/phoneOtpAuth.ts';
+import { issueServerPhoneOtp, verifyPhoneSessionToken, verifyServerPhoneOtp } from './src/lib/phoneOtpAuth.ts';
 import {
   getPlatformSettings,
   updatePlatformSettings,
 } from './src/lib/platformSettingsStore.ts';
+import {
+  createDeliveryDocument,
+  deleteDeliveryDocument,
+  listDeliveryDocuments,
+  updateDeliveryDocumentStatus,
+} from './src/lib/deliveryDocsStore.ts';
+import { getAccessConfig, updateAccessConfig } from './src/lib/accessControlStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -366,7 +383,23 @@ async function startServer() {
         });
       }
 
-      return res.json(data ? { ...data, isAdmin: isAdminUser(req.user) } : data);
+      const accessRole = getUserAccessRole(req.user);
+      return res.json(
+        data
+          ? {
+              ...data,
+              isAdmin: isAdminUser(req.user),
+              accessRole,
+              canEditBills: canUserEditBills(req.user),
+              accessConfig: getAccessConfig(),
+              deliveryDocuments: listDeliveryDocuments({
+                viewerUid: uid,
+                isAdmin: accessRole !== null,
+              }),
+              platformSettings: getPlatformSettings(),
+            }
+          : data
+      );
     } catch (error: any) {
       console.error('Bootstrap failed:', error);
       return res.status(500).json({ error: error.message || 'Failed to load workspace.' });
@@ -1489,7 +1522,15 @@ async function startServer() {
         : [];
       const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
 
-      if (!['shift_assignment', 'micro_slot', 'job_application'].includes(workType)) {
+      if (
+        ![
+          'shift_assignment',
+          'micro_slot',
+          'job_application',
+          'daily_payslip',
+          'leaderboard_endorsement',
+        ].includes(workType)
+      ) {
         return res.status(400).json({ error: 'Invalid work reference type.' });
       }
       if (!Number.isInteger(workRefId) || workRefId <= 0) {
@@ -1810,25 +1851,267 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // Admin Console Routes (Strictly protected by Firebase Auth + requireAdmin)
+  // Post-Delivery Proof Documents (Transit DC, Received Copy & Weighment Slip)
   // ---------------------------------------------------------------------------
-  app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  app.get('/api/delivery-documents', requireAuth, (req: AuthRequest, res) => {
+    const shiftId = req.query.shiftId ? Number(req.query.shiftId) : undefined;
+    const assignmentId = req.query.assignmentId ? Number(req.query.assignmentId) : undefined;
+    const docType =
+      req.query.docType === 'transit_dc' ||
+      req.query.docType === 'received_copy' ||
+      req.query.docType === 'weighment_slip'
+        ? req.query.docType
+        : undefined;
+    const docs = listDeliveryDocuments({
+      viewerUid: req.user!.uid,
+      isAdmin: isAdminUser(req.user),
+      shiftId: shiftId && Number.isInteger(shiftId) ? shiftId : undefined,
+      assignmentId: assignmentId && Number.isInteger(assignmentId) ? assignmentId : undefined,
+      docType,
+    });
+    return res.json({ documents: docs });
+  });
+
+  app.post('/api/delivery-documents', requireAuth, (req: AuthRequest, res) => {
+    try {
+      const body = req.body ?? {};
+      const docType = body.docType as 'transit_dc' | 'received_copy' | 'weighment_slip';
+      const role = body.uploadedByRole === 'employer' ? 'employer' : 'worker';
+      const uploaderName =
+        typeof body.uploadedByName === 'string' && body.uploadedByName.trim()
+          ? body.uploadedByName.trim()
+          : req.user!.name || req.user!.email?.split('@')[0] || 'Daily Jobs Member';
+
+      const result = createDeliveryDocument({
+        shiftId: body.shiftId ? Number(body.shiftId) : null,
+        assignmentId: body.assignmentId ? Number(body.assignmentId) : null,
+        microSlotId: body.microSlotId ? Number(body.microSlotId) : null,
+        uploadedByUid: req.user!.uid,
+        uploadedByName: uploaderName,
+        uploadedByRole: role,
+        employerUid: typeof body.employerUid === 'string' && body.employerUid.trim() ? body.employerUid.trim() : null,
+        docType,
+        docNumber: typeof body.docNumber === 'string' ? body.docNumber : '',
+        partyName: typeof body.partyName === 'string' ? body.partyName : '',
+        vehicleNumber: typeof body.vehicleNumber === 'string' ? body.vehicleNumber : '',
+        lrNumber: typeof body.lrNumber === 'string' ? body.lrNumber : '',
+        productDescription: typeof body.productDescription === 'string' ? body.productDescription : '',
+        godownName: typeof body.godownName === 'string' ? body.godownName : 'Main Location',
+        billingRef: typeof body.billingRef === 'string' ? body.billingRef : '',
+        deliveryLocation: typeof body.deliveryLocation === 'string' ? body.deliveryLocation : '',
+        deliveryDate: typeof body.deliveryDate === 'string' ? body.deliveryDate : '',
+        grossWeightKg: body.grossWeightKg !== '' && body.grossWeightKg != null ? Number(body.grossWeightKg) : null,
+        tareWeightKg: body.tareWeightKg !== '' && body.tareWeightKg != null ? Number(body.tareWeightKg) : null,
+        netWeightKg: body.netWeightKg !== '' && body.netWeightKg != null ? Number(body.netWeightKg) : null,
+        weighbridgeName: typeof body.weighbridgeName === 'string' ? body.weighbridgeName : '',
+        receiverName: typeof body.receiverName === 'string' ? body.receiverName : '',
+        receiverPhone: typeof body.receiverPhone === 'string' ? body.receiverPhone : '',
+        remarks: typeof body.remarks === 'string' ? body.remarks : '',
+        fileName: typeof body.fileName === 'string' ? body.fileName : 'delivery-proof',
+        mimeType: typeof body.mimeType === 'string' ? body.mimeType : '',
+        fileSizeBytes: Number(body.fileSizeBytes) || 0,
+        dataUrl: typeof body.dataUrl === 'string' ? body.dataUrl : '',
+      });
+
+      if (!result.ok) {
+        return res.status(400).json({ error: result.error });
+      }
+
+      const label =
+        docType === 'transit_dc'
+          ? 'Transit DC'
+          : docType === 'received_copy'
+            ? 'Received Copy (POD)'
+            : 'Weighment Slip';
+
+      captureEvent(req, {
+        category: 'shifts',
+        eventType: 'delivery_document_uploaded',
+        actorRole: role,
+        entityType: 'delivery_document',
+        entityId: result.document.id,
+        summary: `Uploaded ${label} #${result.document.docNumber} (${result.document.partyName || 'Delivery Party'}${result.document.netWeightKg != null ? ` · ${result.document.netWeightKg} kg` : ''}).`,
+        metadata: {
+          docType,
+          docNumber: result.document.docNumber,
+          netWeightKg: result.document.netWeightKg,
+          vehicleNumber: result.document.vehicleNumber,
+        },
+      });
+
+      return res.status(201).json(result.document);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || 'Could not upload delivery document.' });
+    }
+  });
+
+  app.patch('/api/delivery-documents/:id/status', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+    const id = Number(req.params.id);
+    const status = req.body?.status as 'uploaded' | 'verified' | 'flagged';
+    const remarks = typeof req.body?.remarks === 'string' ? req.body.remarks : undefined;
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid document ID.' });
+    }
+    const reviewer = req.user!.name || req.user!.email?.split('@')[0] || 'Reviewer';
+    const result = updateDeliveryDocumentStatus(id, status, reviewer, remarks);
+    if (!result.ok) return res.status(404).json({ error: result.error });
+
+    captureEvent(req, {
+      category: 'shifts',
+      eventType: `delivery_document_${status}`,
+      actorRole: isAdminUser(req.user) ? 'admin' : 'employer',
+      entityType: 'delivery_document',
+      entityId: id,
+      summary: `Marked delivery document #${result.document.docNumber} as ${status.toUpperCase()}.`,
+    });
+
+    return res.json(result.document);
+  });
+
+  app.delete('/api/delivery-documents/:id', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid document ID.' });
+    }
+    const deleted = deleteDeliveryDocument(id, req.user!.uid, isAdminUser(req.user));
+    if (!deleted) {
+      return res.status(404).json({ error: 'Document not found or access denied.' });
+    }
+    return res.json({ deleted: true, id });
+  });
+
+  // ---------------------------------------------------------------------------
+  // TallyPrime / Tally.ERP 9 XML HTTP Bridge
+  // ---------------------------------------------------------------------------
+  app.post('/api/tally/push', requireAuth, requireBillEditor, async (req: AuthRequest, res) => {
+    try {
+      const serverUrl = typeof req.body?.serverUrl === 'string' ? req.body.serverUrl.trim() : '';
+      const xmlPayload = typeof req.body?.xmlPayload === 'string' ? req.body.xmlPayload : '';
+      const payloadType = req.body?.payloadType === 'masters' ? 'masters' : 'vouchers';
+
+      if (!serverUrl || !xmlPayload || !xmlPayload.includes('<ENVELOPE>')) {
+        return res.status(400).json({
+          error: 'Valid Tally server URL and Tally XML <ENVELOPE> payload are required.',
+        });
+      }
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(serverUrl);
+      } catch {
+        return res.status(400).json({
+          error: 'Enter a valid Tally HTTP Server URL (for example http://localhost:9000 or https://tally.yourcompany.in).',
+        });
+      }
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Only http:// and https:// Tally endpoints are allowed.' });
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch(parsedUrl.toString(), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'text/xml; charset=utf-8',
+          },
+          body: xmlPayload,
+          signal: controller.signal,
+        });
+        const responseText = await response.text();
+        clearTimeout(timer);
+
+        const createdMatch = responseText.match(/<CREATED>(\d+)<\/CREATED>/i);
+        const alteredMatch = responseText.match(/<ALTERED>(\d+)<\/ALTERED>/i);
+        const errorsMatch = responseText.match(/<ERRORS>(\d+)<\/ERRORS>/i);
+        const lineErrorMatch = responseText.match(/<LINEERROR>([^<]+)<\/LINEERROR>/i);
+
+        const created = createdMatch ? Number(createdMatch[1]) : 0;
+        const altered = alteredMatch ? Number(alteredMatch[1]) : 0;
+        const errors = errorsMatch ? Number(errorsMatch[1]) : 0;
+        const lineError = lineErrorMatch ? lineErrorMatch[1].trim() : null;
+
+        captureEvent(req, {
+          category: 'admin',
+          eventType: 'tally_xml_pushed',
+          actorRole: isAdminUser(req.user) ? 'admin' : 'employer',
+          entityType: 'tally_sync',
+          entityId: payloadType,
+          summary: `Pushed Tally ${payloadType} XML to ${parsedUrl.host} (Created: ${created}, Altered: ${altered}, Errors: ${errors}).`,
+        });
+
+        return res.json({
+          ok: response.ok && errors === 0 && !lineError,
+          status: response.status,
+          created,
+          altered,
+          errors,
+          lineError,
+          rawPreview: responseText.slice(0, 600),
+        });
+      } catch (fetchErr: any) {
+        clearTimeout(timer);
+        const isAbort = fetchErr?.name === 'AbortError';
+        return res.status(502).json({
+          reachable: false,
+          error: isAbort
+            ? `Timed out connecting to Tally at ${parsedUrl.host}. Make sure TallyPrime HTTP Server (F1 → Settings → Connectivity → Client/Server: Both, Port 9000) is running and exposed via a public HTTPS tunnel or LAN, or download the XML file below and import manually.`
+            : `Could not reach Tally HTTP Server at ${parsedUrl.host}. Cloud servers cannot directly reach a local PC's localhost:9000 without a secure tunnel (e.g. Cloudflare Tunnel / ngrok) — use "Download Tally XML" to import directly in TallyPrime via Alt+O → Import.`,
+        });
+      }
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || 'Tally sync failed.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin Console Routes (1 Primary Admin · Max 2 Co-Admins/Owners · Max 3-4 Phone Viewers)
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/overview', requireAuth, requireConsoleRead, async (req: AuthRequest, res) => {
     try {
       const overview = await getAdminOverview();
       return res.json({
         ...overview,
         platformSettings: getPlatformSettings(),
+        accessConfig: getAccessConfig(),
+        viewerAccessRole: getUserAccessRole(req.user),
+        viewerCanEditBills: canUserEditBills(req.user),
       });
     } catch (error: any) {
       return res.status(500).json({ error: error.message || 'Failed to load admin console data.' });
     }
   });
 
-  app.get('/api/admin/platform-settings', requireAuth, requireAdmin, (_req: AuthRequest, res) => {
+  app.get('/api/admin/access-config', requireAuth, requireConsoleRead, (_req: AuthRequest, res) => {
+    return res.json(getAccessConfig());
+  });
+
+  app.patch('/api/admin/access-config', requireAuth, requirePrimaryAdmin, (req: AuthRequest, res) => {
+    try {
+      const actor = req.user?.email || req.user?.phone_number || req.user?.uid || 'Primary Admin';
+      const result = updateAccessConfig(req.body ?? {}, actor);
+      if (!result.ok) {
+        return res.status(400).json({ error: result.error });
+      }
+      captureEvent(req, {
+        category: 'admin',
+        eventType: 'admin_access_config_updated',
+        actorRole: 'admin',
+        entityType: 'access_config',
+        entityId: 'global',
+        summary: `Primary Admin updated RBAC access (Primary: ${result.config.primaryAdminEmail} · Co-Admins: ${result.config.coAdminEmails.length}/2 · Viewers: ${result.config.viewerEntries.length}/${result.config.maxViewers} phone numbers).`,
+      });
+      return res.json(result.config);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || 'Failed to update access configuration.' });
+    }
+  });
+
+  app.get('/api/admin/platform-settings', requireAuth, requireConsoleRead, (_req: AuthRequest, res) => {
     return res.json(getPlatformSettings());
   });
 
-  app.patch('/api/admin/platform-settings', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+  app.patch('/api/admin/platform-settings', requireAuth, requireBillEditor, (req: AuthRequest, res) => {
     try {
       const actor = req.user?.email || req.user?.uid || 'Admin';
       const result = updatePlatformSettings(req.body ?? {}, actor);
@@ -2226,7 +2509,7 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/admin/escrow/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.patch('/api/admin/escrow/:id', requireAuth, requireBillEditor, async (req: AuthRequest, res) => {
     try {
       const escrowId = Number(req.params.id);
       const status = req.body?.status;
@@ -2506,9 +2789,18 @@ async function startServer() {
       try {
         const msg = JSON.parse(raw.toString()) as { type?: string; token?: string };
         if (msg.type === 'auth' && typeof msg.token === 'string' && msg.token.trim()) {
-          const decoded = await adminAuth.verifyIdToken(msg.token.trim());
-          if (!isAdminUser(decoded)) {
-            adminWs.send(JSON.stringify({ type: 'error', message: 'Admin privileges required.' }));
+          const rawToken = msg.token.trim();
+          const phoneSession = verifyPhoneSessionToken(rawToken);
+          const identity = phoneSession
+            ? ({
+                uid: phoneSession.uid,
+                email: phoneSession.email,
+                email_verified: false,
+                phone_number: phoneSession.phoneNumber,
+              } as Parameters<typeof getUserAccessRole>[0])
+            : await adminAuth.verifyIdToken(rawToken);
+          if (!getUserAccessRole(identity)) {
+            adminWs.send(JSON.stringify({ type: 'error', message: 'Authorized Admin or Viewer access required.' }));
             adminWs.close(4003, 'Forbidden');
             return;
           }

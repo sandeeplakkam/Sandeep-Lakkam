@@ -4,6 +4,7 @@ import {
   Briefcase,
   CheckCircle2,
   Clock,
+  FileText,
   IndianRupee,
   Lock,
   Navigation,
@@ -19,6 +20,7 @@ import { HERO_IMAGES } from '../lib/jobVisuals.ts';
 import { ValidatedImage } from './ValidatedImage.tsx';
 import { ComplianceKycCenter } from './ComplianceKycCenter.tsx';
 import type { FeedbackTargetContext } from './WorkFeedbackModal.tsx';
+import { DailyPayslipModal, type DailyPayslipItem } from './DailyPayslipModal.tsx';
 import type { JobApplicationWithJob, WorkspaceBootstrap } from '../types/kaamnear.ts';
 
 const APP_LANGUAGES = [
@@ -57,6 +59,7 @@ export const EmployeeApplicationsView: React.FC<{
 }> = ({ workspace, onBrowseJobs, onRateEmployer }) => {
   const myWorker = workspace.myWorkerProfile;
   const [payoutMode, setPayoutMode] = useState<'instant' | 'weekly'>('instant');
+  const [activeSlip, setActiveSlip] = useState<DailyPayslipItem | null>(null);
   const attendancePct = myWorker?.attendancePct ?? 98;
   const isTopPro = attendancePct >= 95;
   const releasedPayouts = useMemo(
@@ -277,7 +280,7 @@ export const EmployeeApplicationsView: React.FC<{
                         className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer min-h-[40px]"
                       >
                         <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                        <span>Rate Employer</span>
+                        <span>Rate &amp; Remarks</span>
                       </button>
                     )}
                     <span className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg min-h-[40px]">
@@ -321,14 +324,84 @@ export const EmployeeApplicationsView: React.FC<{
                     Ref: {entry.upiReference || 'Settled'}
                   </div>
                 </div>
-                <div className="font-bold font-mono tabular-nums text-[#0F7B58]">
-                  +₹{entry.amountInr.toLocaleString('en-IN')}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="font-bold font-mono tabular-nums text-[#0F7B58] mr-1">
+                    +₹{entry.amountInr.toLocaleString('en-IN')}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveSlip({
+                        slipNumber: `DJ-UPI-${new Date().getFullYear()}-${String(entry.id).padStart(4, '0')}`,
+                        workType: 'daily_payslip',
+                        workRefId: entry.id,
+                        shiftDate: (entry.releasedAt || entry.createdAt).slice(0, 10),
+                        workTitle: entry.shiftTitle || `Shift #${entry.shiftId}`,
+                        category: 'Verified Daily Shift',
+                        employeeName: myWorker?.fullName || workspace.user.displayName,
+                        employeeWorkerId: myWorker?.id ?? null,
+                        employeeUid: workspace.user.uid,
+                        employeeUpiId: workspace.ekyc?.upiId || myWorker?.upiId || 'verified@upi',
+                        aadhaarLast4: myWorker?.aadhaarLast4 || '5492',
+                        employerName: 'Verified Daily Jobs Employer',
+                        employerUid: entry.employerUid,
+                        worksiteAddress: myWorker?.baseArea || 'India',
+                        shiftWindow: 'Full Day Shift',
+                        baseWageInr: entry.amountInr,
+                        overtimeBonusInr: 0,
+                        advanceDeductedInr: 0,
+                        workerFeeInr: 0,
+                        netPayableInr: entry.amountInr,
+                        upiReference: entry.upiReference || `UPI-ESC-${entry.id}`,
+                        status: 'paid',
+                        paidAt: entry.releasedAt || entry.createdAt,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Daily Payslip</span>
+                  </button>
+                  {onRateEmployer && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onRateEmployer({
+                          workType: 'daily_payslip',
+                          workRefId: entry.id,
+                          workTitle: entry.shiftTitle || `Shift #${entry.shiftId}`,
+                          reviewerRole: 'worker',
+                          targetUid: entry.employerUid,
+                          targetName: 'Verified Daily Jobs Employer',
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer"
+                    >
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
+                      <span>Rate &amp; Remarks</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
           </div>
         </div>
       )}
+
+      <DailyPayslipModal
+        slip={activeSlip}
+        viewerRole="worker"
+        existingReviews={workspace.workReviews ?? []}
+        onClose={() => setActiveSlip(null)}
+        onGiveRatingRemarks={
+          onRateEmployer
+            ? (target) => {
+                setActiveSlip(null);
+                onRateEmployer(target);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };

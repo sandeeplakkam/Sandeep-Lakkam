@@ -4,6 +4,7 @@ import {
   Car,
   Crosshair,
   EarOff,
+  FileText,
   Film,
   Fuel,
   Globe,
@@ -29,6 +30,7 @@ import {
   Sprout,
   Train,
   Trophy,
+  Truck,
   UserCheck,
   Utensils,
   Volume2,
@@ -74,6 +76,11 @@ import { GoogleWorkspaceHub } from './GoogleWorkspaceHub.tsx';
 import { WebJobSearchPostModal } from './WebJobSearchPostModal.tsx';
 import { WorkFeedbackModal, type FeedbackTargetContext } from './WorkFeedbackModal.tsx';
 import { LeaderboardRewardsPanel } from './LeaderboardRewardsPanel.tsx';
+import {
+  DailyPayslipsPanel,
+  buildDailyPayslipsForWorkspace,
+} from './DailyPayslipsPanel.tsx';
+import { DeliveryDocumentsPanel } from './DeliveryDocumentsPanel.tsx';
 import { TrainingMediaHub } from './TrainingMediaHub.tsx';
 import { PetrolAdvancePanel } from './PetrolAdvancePanel.tsx';
 import { InstantShiftLockModal, computeTodayShiftRates } from './InstantShiftLockModal.tsx';
@@ -161,8 +168,18 @@ export const WorkerWorkspace: React.FC<WorkerWorkspaceProps> = ({
       workspace.ekyc.aadhaarBankLinked
   );
   const [workerSubView, setWorkerSubView] = useState<
-    'jobs' | 'digital_chowk' | 'training' | 'advances' | 'rewards'
+    | 'jobs'
+    | 'digital_chowk'
+    | 'training'
+    | 'advances'
+    | 'delivery_docs'
+    | 'payslips'
+    | 'rewards'
   >('jobs');
+  const workerPayslipsCount = useMemo(
+    () => buildDailyPayslipsForWorkspace(workspace, 'worker').length,
+    [workspace]
+  );
   const [feedbackTarget, setFeedbackTarget] = useState<FeedbackTargetContext | null>(null);
   const visualGuides = useMemo(() => getVisualUpdateGuides(lang), [lang]);
 
@@ -730,6 +747,18 @@ export const WorkerWorkspace: React.FC<WorkerWorkspaceProps> = ({
                   badge: `${(workspace.advanceRequests ?? []).filter((a) => a.workerUid === workspace.user.uid).length}`,
                 },
                 {
+                  id: 'delivery_docs' as const,
+                  label: 'DC / POD / Weighment',
+                  icon: Truck,
+                  badge: `${(workspace.deliveryDocuments ?? []).length}`,
+                },
+                {
+                  id: 'payslips' as const,
+                  label: 'Daily Payslips & Remarks',
+                  icon: FileText,
+                  badge: `${workerPayslipsCount}`,
+                },
+                {
                   id: 'rewards' as const,
                   label: 'Leaderboard & Rewards',
                   icon: Trophy,
@@ -802,6 +831,23 @@ export const WorkerWorkspace: React.FC<WorkerWorkspaceProps> = ({
               shifts={workspace.shifts}
               onRefresh={onRefresh}
               onOpenEkyc={onOpenEkyc}
+            />
+          )}
+
+          {workerSubView === 'delivery_docs' && (
+            <DeliveryDocumentsPanel
+              mode="worker"
+              workspace={workspace}
+              onRefresh={onRefresh}
+              onNotify={(msg) => setBanner(msg)}
+            />
+          )}
+
+          {workerSubView === 'payslips' && (
+            <DailyPayslipsPanel
+              mode="worker"
+              workspace={workspace}
+              onGiveRatingRemarks={(target) => setFeedbackTarget(target)}
             />
           )}
 
@@ -1913,19 +1959,20 @@ export const WorkerWorkspace: React.FC<WorkerWorkspaceProps> = ({
                   </div>
                 </div>
               ) : (
-                filteredJobs.map((job) => {
+                filteredJobs.map((job, idx) => {
                   const isSelected = selectedJobId === job.id;
                   const visual = getJobCategoryVisual(job.category, job.title);
                   const todayRates = computeTodayShiftRates(job);
+                  const delayClass = `job-card-delay-${Math.min(idx, 8)}`;
 
                   return (
                     <div
                       key={job.id}
                       onClick={() => setSelectedJobId(job.id)}
-                      className={`bg-white border rounded-2xl overflow-hidden transition-all cursor-pointer ${
+                      className={`group job-listing-card ${delayClass} bg-white border rounded-2xl overflow-hidden cursor-pointer ${
                         isSelected
-                          ? 'border-[#0F7B58] ring-2 ring-[#0F7B58]/15 shadow-md'
-                          : 'border-slate-200 hover:border-emerald-300 hover:shadow-md'
+                          ? 'border-[#0F7B58] ring-2 ring-[#0F7B58]/15 shadow-lg'
+                          : 'border-slate-200 hover:border-emerald-300 hover:shadow-lg'
                       }`}
                     >
                       <div className={`h-1 w-full bg-gradient-to-r ${visual.gradientBar}`} />
@@ -1936,7 +1983,7 @@ export const WorkerWorkspace: React.FC<WorkerWorkspaceProps> = ({
                           <ValidatedImage
                             src={visual.imageUrl}
                             alt={visual.alt}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
                             fallbackLabel={job.category}
                           />
                         </div>
@@ -2327,7 +2374,7 @@ export const WorkerWorkspace: React.FC<WorkerWorkspaceProps> = ({
           await onRefresh();
           setBanner({
             type: 'success',
-            text: 'Thank you for rating your employer! +25 Reward Points added to your balance.',
+            text: 'Rating & remarks submitted! +25 Reward Points added to your balance.',
           });
         }}
       />

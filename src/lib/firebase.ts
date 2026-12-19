@@ -10,7 +10,13 @@ import {
   type ConfirmationResult,
   type User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const WORKSPACE_SCOPES: readonly string[] = [
@@ -133,17 +139,47 @@ const app = initializeApp(firebaseConfig);
 const firestoreDbId =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   'ai-studio-remixdjdailyjobs-146a977f-d332-45c2-893c-104735c95d26';
-export const db = getFirestore(app, firestoreDbId);
+
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      firestoreDbId
+    );
+  } catch {
+    return getFirestore(app, firestoreDbId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleAuthProvider = createWorkspaceProvider(false);
 
 // Startup Firestore connectivity check per Firebase integration specification.
 async function testConnection(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const message = error instanceof Error ? error.message : String(error);
+    const code = (error as { code?: string })?.code ?? '';
+    // Do not spam errors when Firestore rules deny unauthenticated probes or network is temporarily unreachable.
+    if (
+      code === 'permission-denied' ||
+      code === 'unavailable' ||
+      message.includes('Could not reach Cloud Firestore backend') ||
+      message.includes('The operation could not be completed')
+    ) {
+      return;
+    }
+    if (message.includes('the client is offline')) {
+      console.warn('Firestore operating offline — check Firebase configuration or network connectivity.');
     }
   }
 }

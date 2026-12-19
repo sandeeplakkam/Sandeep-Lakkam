@@ -310,7 +310,12 @@ export interface EkycVerificationRecord {
   updatedAt: string;
 }
 
-export type WorkReviewType = 'shift_assignment' | 'micro_slot' | 'job_application';
+export type WorkReviewType =
+  | 'shift_assignment'
+  | 'micro_slot'
+  | 'job_application'
+  | 'daily_payslip'
+  | 'leaderboard_endorsement';
 
 export interface WorkReviewRecord {
   id: number;
@@ -411,9 +416,90 @@ export interface AdvanceRequestRecord {
   createdAt: string;
 }
 
+export type DeliveryDocumentType = 'transit_dc' | 'received_copy' | 'weighment_slip';
+
+export type DeliveryDocumentStatus = 'uploaded' | 'verified' | 'flagged';
+
+export interface DeliveryDocumentRecord {
+  id: number;
+  shiftId: number | null;
+  assignmentId: number | null;
+  microSlotId: number | null;
+  uploadedByUid: string;
+  uploadedByName: string;
+  uploadedByRole: 'worker' | 'employer';
+  employerUid: string | null;
+  docType: DeliveryDocumentType;
+  docNumber: string;
+  partyName: string;
+  vehicleNumber: string;
+  lrNumber: string;
+  productDescription: string;
+  godownName: string;
+  billingRef: string;
+  deliveryLocation: string;
+  deliveryDate: string;
+  grossWeightKg: number | null;
+  tareWeightKg: number | null;
+  netWeightKg: number | null;
+  weighbridgeName: string;
+  receiverName: string;
+  receiverPhone: string;
+  remarks: string;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  dataUrl: string;
+  status: DeliveryDocumentStatus;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
+export interface TallyBridgeConfig {
+  serverUrl: string;
+  companyName: string;
+  wagesLedgerName: string;
+  escrowLedgerName: string;
+  petrolAdvanceLedgerName: string;
+  platformFeeLedgerName: string;
+  cgstLedgerName: string;
+  sgstLedgerName: string;
+  bankLedgerName: string;
+  deliveryPartyLedgerName: string;
+  defaultGodown: string;
+  defaultVoucherSeries: string;
+  autoIncludeDeliveryNotes: boolean;
+  lastSyncedAt: string | null;
+  lastSyncSummary: string | null;
+}
+
+export type AdminAccessRole = 'primary_admin' | 'co_admin' | 'viewer';
+
+export interface ViewerEntry {
+  phone: string;
+  name: string;
+  email?: string;
+}
+
+export interface AdminAccessConfig {
+  primaryAdminEmail: string;
+  coAdminEmails: string[];
+  viewerEntries: ViewerEntry[];
+  viewerEmails: string[];
+  maxViewers: 3 | 4;
+  allowAnyUserAsViewer: boolean;
+  coAdminCanEditBills: boolean;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface WorkspaceBootstrap {
   user: UserProfile;
   isAdmin?: boolean;
+  accessRole?: AdminAccessRole | null;
+  canEditBills?: boolean;
+  accessConfig?: AdminAccessConfig;
   ekyc: EkycVerificationRecord | null;
   worksites: Worksite[];
   workers: WorkerProfile[];
@@ -433,6 +519,8 @@ export interface WorkspaceBootstrap {
   myRewardRedemptions?: RewardRedemptionRecord[];
   trainingMaterials?: WorkTrainingMaterialRecord[];
   advanceRequests?: AdvanceRequestRecord[];
+  deliveryDocuments?: DeliveryDocumentRecord[];
+  platformSettings?: PlatformBankGstConfig;
 }
 
 export interface AdminUserSummary extends UserProfile {
@@ -566,5 +654,8 @@ export interface AdminOverviewData {
   trainingMaterials?: WorkTrainingMaterialRecord[];
   advanceRequests?: AdvanceRequestRecord[];
   platformSettings?: PlatformBankGstConfig;
+  accessConfig?: AdminAccessConfig;
+  viewerAccessRole?: AdminAccessRole | null;
+  viewerCanEditBills?: boolean;
 }
 

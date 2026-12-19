@@ -293,7 +293,12 @@ export interface StoredActivityLog {
 
 export interface StoredWorkReview {
   id: number;
-  workType: 'shift_assignment' | 'micro_slot' | 'job_application';
+  workType:
+    | 'shift_assignment'
+    | 'micro_slot'
+    | 'job_application'
+    | 'daily_payslip'
+    | 'leaderboard_endorsement';
   workRefId: number;
   workTitle: string;
   reviewerUid: string;
@@ -3058,7 +3063,12 @@ export function buildLocalLeaderboard(
 }
 
 export interface SubmitWorkReviewInput {
-  workType: 'shift_assignment' | 'micro_slot' | 'job_application';
+  workType:
+    | 'shift_assignment'
+    | 'micro_slot'
+    | 'job_application'
+    | 'daily_payslip'
+    | 'leaderboard_endorsement';
   workRefId: number;
   workTitle: string;
   reviewerUid: string;

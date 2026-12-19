@@ -9,6 +9,7 @@ import {
   CreditCard,
   FolderKanban,
   IndianRupee,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   Loader2,
@@ -206,6 +207,26 @@ function DailyJobsApp() {
       try {
         const data = await apiFetch<WorkspaceBootstrap>('/api/workspace/bootstrap');
         setWorkspace(data);
+        const wantsAdmin =
+          typeof window !== 'undefined' &&
+          (new URLSearchParams(window.location.search).get('portal') === 'admin' ||
+            window.sessionStorage.getItem('dj_open_admin') === '1');
+        if (wantsAdmin) {
+          try {
+            window.sessionStorage.removeItem('dj_open_admin');
+          } catch {
+            // ignore storage errors
+          }
+          if (data.isAdmin || data.accessRole === 'viewer') {
+            setAdminMode(true);
+            setAdminSection('overview');
+          } else {
+            showToast(
+              'Access restricted. Only the Primary Admin, up to 2 Co-Admins/Owners, and registered phone-number Viewers (max 3–4) can open this console.',
+              'error'
+            );
+          }
+        }
         const serverRole: UserRole = data.user.activeRole === 'employer' ? 'employer' : 'worker';
         const resolvedRole: UserRole = intendedPortalRole ?? serverRole;
         setActiveRole(resolvedRole);
@@ -232,7 +253,7 @@ function DailyJobsApp() {
         return;
       }
     }
-  }, [intendedPortalRole]);
+  }, [intendedPortalRole, showToast]);
 
   useEffect(() => {
     if (firebaseUser || phoneSession) {
@@ -366,6 +387,13 @@ function DailyJobsApp() {
           onSelectPortalRole={(role) => setIntendedPortalRole(role)}
           onOpenPoliceHelpline={() => setPoliceHelplineOpen(true)}
           onOpenLegalTab={(tab) => setLegalTab(tab)}
+          onRequestAdminLogin={() => {
+            try {
+              window.sessionStorage.setItem('dj_open_admin', '1');
+            } catch {
+              // ignore storage errors
+            }
+          }}
           onPhoneSessionReady={(session, role) => {
             setIntendedPortalRole(role);
             setActiveRole(role);
@@ -384,7 +412,9 @@ function DailyJobsApp() {
   }
 
   const isAdmin = Boolean(workspace?.isAdmin);
-  const inAdminConsole = isAdmin && adminMode;
+  const isViewerOnly = !isAdmin && workspace?.accessRole === 'viewer';
+  const hasConsoleAccess = isAdmin || isViewerOnly;
+  const inAdminConsole = hasConsoleAccess && adminMode;
   const isEmployee = activeRole === 'worker';
   const isFullEkycVerified = Boolean(
     workspace?.ekyc &&
@@ -403,10 +433,10 @@ function DailyJobsApp() {
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'access', label: 'Access', icon: KeyRound },
     { id: 'bank_gst', label: 'Bank & GST', icon: Landmark },
     { id: 'jobs', label: 'Jobs', icon: Briefcase },
     { id: 'ekyc', label: 'eKYC', icon: ShieldCheck },
-    { id: 'users', label: 'Users', icon: Users },
     { id: 'escrow', label: 'Escrow', icon: IndianRupee },
   ];
 
@@ -530,8 +560,21 @@ function DailyJobsApp() {
                   })}
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="shrink-0">
+          {/* Zone 3: Primary Action & Admin Shortcut */}
+          <div className="flex items-center gap-2 shrink-0">
+            {hasConsoleAccess && !inAdminConsole && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminMode(true);
+                  setAdminSection('overview');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              >
+                <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>{isViewerOnly ? 'View Reports' : 'Admin Console'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -590,7 +633,7 @@ function DailyJobsApp() {
               >
                 DailyJobs Business · {t.employerModeLabel}
               </button>
-              {isAdmin && (
+              {hasConsoleAccess && (
                 <button
                   type="button"
                   aria-pressed={inAdminConsole}
@@ -604,7 +647,7 @@ function DailyJobsApp() {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Admin Console
+                  {isViewerOnly ? 'Console (Viewer)' : 'Admin Console'}
                 </button>
               )}
             </div>

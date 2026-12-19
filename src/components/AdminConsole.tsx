@@ -5,7 +5,9 @@ import {
   Building2,
   Check,
   Download,
+  Eye,
   IndianRupee,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   Pencil,
@@ -18,17 +20,20 @@ import {
 } from 'lucide-react';
 import { apiFetch, getFreshIdToken } from '../lib/apiClient.ts';
 import { JOB_CATEGORY_GROUPS, getCategoryGroupId } from '../lib/jobSearchSuggestions.ts';
+import { AdminAccessPanel } from './AdminAccessPanel.tsx';
 import { AdminBankGstPanel } from './AdminBankGstPanel.tsx';
 import { AdminEditRecordModal, type AdminEditTarget } from './AdminEditRecordModal.tsx';
 import type {
   ActivityLogCategory,
   ActivityLogRecord,
+  AdminAccessRole,
   AdminOverviewData,
   JobListingRecord,
 } from '../types/kaamnear.ts';
 
 export type AdminSection =
   | 'overview'
+  | 'access'
   | 'bank_gst'
   | 'activity'
   | 'jobs'
@@ -57,6 +62,13 @@ const SECTION_META: {
     breadcrumb: 'Overview',
     description: 'Platform-wide job supply, eKYC compliance, small shop onboarding, and escrow settlement.',
     icon: LayoutDashboard,
+  },
+  {
+    id: 'access',
+    label: 'Access & Roles',
+    breadcrumb: 'Access & Role Limits',
+    description: '1 Primary Admin (bills & config), up to 2 Co-Admins/Owners (edit data), and max 3–4 phone-number Viewers (read & download only).',
+    icon: KeyRound,
   },
   {
     id: 'bank_gst',
@@ -440,6 +452,29 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         u.applicationsCount,
         u.worksitesCount,
       ]);
+    } else if (activeSection === 'access' && data.accessConfig) {
+      const cfg = data.accessConfig;
+      filename = 'daily-jobs-access-roles.csv';
+      headers = ['Role', 'Identifier', 'Name', 'Edit Data', 'Edit Bills & GST', 'Download Data'];
+      rows = [
+        ['Primary Admin (1 of 1)', cfg.primaryAdminEmail, 'Primary Admin', 'Yes', 'Yes', 'Yes'],
+        ...cfg.coAdminEmails.map((email) => [
+          'Co-Admin / Owner (max 2)',
+          email,
+          'Co-Admin / Owner',
+          'Yes',
+          cfg.coAdminCanEditBills ? 'Yes (Delegated)' : 'No (View Only)',
+          'Yes',
+        ]),
+        ...cfg.viewerEntries.map((v) => [
+          `Viewer (max ${cfg.maxViewers})`,
+          v.email ? `${v.phone} / ${v.email}` : v.phone,
+          v.name,
+          'No',
+          'No',
+          'Yes',
+        ]),
+      ];
     } else if (activeSection === 'bank_gst' && data.platformSettings) {
       const s = data.platformSettings;
       filename = 'daily-jobs-bank-gst-config.csv';
@@ -551,6 +586,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     });
   }, [liveEvents, activitySearch, activityCategory]);
 
+  const viewerRole: AdminAccessRole = data?.viewerAccessRole ?? 'viewer';
+  const canEditData = viewerRole === 'primary_admin' || viewerRole === 'co_admin';
+  const canEditBills = Boolean(data?.viewerCanEditBills);
+
   const currentMeta = SECTION_META.find((s) => s.id === activeSection) ?? SECTION_META[0];
   const maxCategoryCount = useMemo(() => {
     if (!data || data.categoryBreakdown.length === 0) return 1;
@@ -573,7 +612,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 const Icon = item.icon;
                 const active = activeSection === item.id;
                 const count =
-                  data && item.id === 'activity'
+                  data && item.id === 'access' && data.accessConfig
+                    ? `${data.accessConfig.viewerEntries.length}/${data.accessConfig.maxViewers}`
+                    : data && item.id === 'activity'
                     ? liveEvents.length
                     : data && item.id === 'jobs'
                       ? data.metrics.totalJobs
@@ -712,6 +753,20 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </div>
             ) : data ? (
               <>
+                {!canEditData && (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950"
+                  >
+                    <div className="flex items-center gap-2 font-medium">
+                      <Eye className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                      <span>
+                        Viewer Mode (Read &amp; Download Only) — Only Primary Admin and Co-Admins/Owners can edit data. All changes are disabled.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 {/* 1. OVERVIEW */}
                 {activeSection === 'overview' && (
                   <div className="space-y-8">
@@ -810,8 +865,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           onClick={() => onChangeSection('bank_gst')}
                           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Update Bank &amp; GST</span>
+                          {canEditBills ? (
+                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>{canEditBills ? 'Update Bank & GST' : 'View Bank & GST'}</span>
                         </button>
                       </div>
                     )}
@@ -1177,12 +1236,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   <td className="py-2.5 px-3">
                                     <select
                                       aria-label={`Category for ${job.title}`}
-                                      disabled={isBusy}
+                                      disabled={isBusy || !canEditData}
                                       value={job.category}
                                       onChange={(e) =>
                                         handleModerateJob(job, { category: e.target.value }, 'Recategorized')
                                       }
-                                      className="px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-md text-slate-800 max-w-[165px]"
+                                      className="px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-md text-slate-800 max-w-[165px] disabled:bg-slate-50 disabled:text-slate-500"
                                     >
                                       {JOB_CATEGORY_GROUPS.map((group) => (
                                         <optgroup key={group.id} label={group.label}>
@@ -1227,7 +1286,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                     </div>
                                   </td>
                                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                    {confirming ? (
+                                    {!canEditData ? (
+                                      <span className="text-[11px] text-slate-400">Read-only</span>
+                                    ) : confirming ? (
                                       <div className="inline-flex items-center gap-1.5">
                                         <span className="text-[11px] text-red-700">Delete?</span>
                                         <button
@@ -1418,6 +1479,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                       </span>
                                     </td>
                                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                      {!canEditData ? (
+                                        <span className="text-[11px] text-slate-400">Read-only</span>
+                                      ) : (
                                       <div className="inline-flex items-center gap-1.5">
                                         <button
                                           type="button"
@@ -1448,6 +1512,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                           </button>
                                         )}
                                       </div>
+                                      )}
                                     </td>
                                   </tr>
                                 );
@@ -1515,6 +1580,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                     )}
                                   </td>
                                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                    {!canEditData ? (
+                                      <span className="text-[11px] text-slate-400">Read-only</span>
+                                    ) : (
                                     <div className="inline-flex items-center gap-1.5">
                                       <button
                                         type="button"
@@ -1556,6 +1624,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                         {worker.isTopPro ? 'Remove Pro' : 'Mark Top Pro'}
                                       </button>
                                     </div>
+                                    )}
                                   </td>
                                 </tr>
                               );
@@ -1659,6 +1728,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                     {formatShortDate(u.createdAt)}
                                   </td>
                                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                    {!canEditData ? (
+                                      <span className="text-[11px] text-slate-400">Read-only</span>
+                                    ) : (
                                     <div className="inline-flex items-center gap-1.5">
                                       <button
                                         type="button"
@@ -1684,6 +1756,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                         Set {u.activeRole === 'employer' ? 'Employee' : 'Employer'}
                                       </button>
                                     </div>
+                                    )}
                                   </td>
                                 </tr>
                               );
@@ -1759,7 +1832,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                     {site.geofenceRadiusMeters} m
                                   </td>
                                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                    {confirming ? (
+                                    {!canEditData ? (
+                                      <span className="text-[11px] text-slate-400">Read-only</span>
+                                    ) : confirming ? (
                                       <div className="inline-flex items-center gap-1.5">
                                         <span className="text-[11px] text-red-700">Remove?</span>
                                         <button
@@ -1919,6 +1994,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   </td>
                                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
                                     {entry.status === 'locked' ? (
+                                      !canEditBills ? (
+                                        <span className="text-[11px] text-slate-400">Primary Admin only</span>
+                                      ) : (
                                       <div className="inline-flex items-center gap-1.5">
                                         <button
                                           type="button"
@@ -1938,6 +2016,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                           Refund
                                         </button>
                                       </div>
+                                      )
                                     ) : (
                                       <span className="text-[11px] text-slate-400">Settled</span>
                                     )}
@@ -1951,10 +2030,23 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </div>
                   </div>
                 )}
-                {/* 7. BANK & GST SETTINGS */}
+                {/* 7. ACCESS & ROLES */}
+                {activeSection === 'access' && (
+                  <AdminAccessPanel
+                    config={data.accessConfig}
+                    viewerRole={viewerRole}
+                    onSaved={async () => {
+                      await loadOverview(true);
+                      await onWorkspaceRefresh();
+                    }}
+                    onNotify={onNotify}
+                  />
+                )}
+                {/* 8. BANK & GST SETTINGS */}
                 {activeSection === 'bank_gst' && (
                   <AdminBankGstPanel
                     settings={data.platformSettings}
+                    readOnly={!canEditBills}
                     onSaved={async () => {
                       await loadOverview(true);
                     }}

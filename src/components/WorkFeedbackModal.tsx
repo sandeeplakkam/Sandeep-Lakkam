@@ -119,7 +119,9 @@ export const WorkFeedbackModal: React.FC<WorkFeedbackModalProps> = ({
             </div>
             <div>
               <h2 id="work-feedback-title" className="text-base font-bold leading-tight">
-                {isRatingEmployee ? 'Rate Employee & Award Points' : 'Rate Employer & Work Experience'}
+                {isRatingEmployee
+                  ? 'Give Rating & Remarks to Employee'
+                  : 'Give Rating & Remarks to Employer'}
               </h2>
               <p className="text-xs text-white/85 truncate max-w-[280px]">
                 {target.targetName} · {target.workTitle}
@@ -142,15 +144,20 @@ export const WorkFeedbackModal: React.FC<WorkFeedbackModalProps> = ({
               <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900">Feedback Recorded!</h3>
+              <h3 className="text-lg font-bold text-slate-900">Rating &amp; Remarks Saved</h3>
               <p className="text-sm text-slate-600 mt-1">
-                {savedReview.rating}★ review saved for <strong>{savedReview.targetName}</strong>.
+                {savedReview.rating}.0 ★ rating recorded for <strong>{savedReview.targetName}</strong>.
               </p>
+              {savedReview.comment && (
+                <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 mt-3 text-left">
+                  <strong>Remarks:</strong> {savedReview.comment}
+                </p>
+              )}
             </div>
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
               <Award className="w-4 h-4 text-amber-600" aria-hidden="true" />
               <span>
-                +{savedReview.pointsAwarded} Reward Points credited to the Employee Leaderboard!
+                +{savedReview.pointsAwarded} Leaderboard Points credited immediately
               </span>
             </div>
             <div className="pt-2">
@@ -177,7 +184,7 @@ export const WorkFeedbackModal: React.FC<WorkFeedbackModalProps> = ({
             {/* Star Picker */}
             <div className="text-center space-y-2">
               <div className="text-xs font-semibold text-slate-600">
-                How was your experience with <strong className="text-slate-900">{target.targetName}</strong>?
+                Give Star Rating for <strong className="text-slate-900">{target.targetName}</strong>
               </div>
               <div className="flex items-center justify-center gap-2 py-1">
                 {[1, 2, 3, 4, 5].map((star) => (
@@ -200,23 +207,20 @@ export const WorkFeedbackModal: React.FC<WorkFeedbackModalProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="text-xs font-bold text-slate-800">
-                {rating} / 5 — {STAR_LABELS[rating]}
+              <div className="text-xs font-bold text-slate-800 font-mono tabular-nums">
+                {rating}.0 / 5 — {STAR_LABELS[rating]}
               </div>
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg">
-                <Award className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                <span>
-                  {isRatingEmployee
-                    ? `Employee earns +${previewPoints} Leaderboard & Reward Points`
-                    : `You earn +${previewPoints} Feedback Reward Points`}
-                </span>
+              <div className="text-xs text-emerald-700 font-medium">
+                {isRatingEmployee
+                  ? `Updates Employee Leaderboard rating & adds +${previewPoints} pts`
+                  : `Saves on your Daily Payslip & adds +${previewPoints} pts`}
               </div>
             </div>
 
             {/* Quick Feedback Tags */}
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-slate-700">
-                Highlight What Went Well (Select up to 5)
+                Quick Highlights (Select up to 5)
               </label>
               <div className="flex flex-wrap gap-2">
                 {availableTags.map((tag) => {
@@ -240,22 +244,28 @@ export const WorkFeedbackModal: React.FC<WorkFeedbackModalProps> = ({
               </div>
             </div>
 
-            {/* Written Comment */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Optional Written Feedback
-              </label>
+            {/* Written Remarks */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="work-remarks-input" className="block text-xs font-semibold text-slate-700">
+                  Give Remarks (Shown on Daily Payslip &amp; Leaderboard)
+                </label>
+                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                  {comment.length}/400
+                </span>
+              </div>
               <textarea
+                id="work-remarks-input"
                 rows={3}
                 maxLength={400}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder={
                   isRatingEmployee
-                    ? 'e.g. Arrived 10 mins early, completed all deliveries neatly, very polite with customers.'
-                    : 'e.g. Paid daily wage immediately via UPI, clear instructions and safe workplace.'
+                    ? 'Write remarks: e.g. Arrived on time, completed all deliveries carefully, polite with customers.'
+                    : 'Write remarks: e.g. Paid daily wage immediately via UPI, clear instructions and safe workplace.'
                 }
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl resize-none"
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
               />
             </div>
 
@@ -272,7 +282,7 @@ export const WorkFeedbackModal: React.FC<WorkFeedbackModalProps> = ({
                 disabled={submitting}
                 className="px-5 py-2.5 text-sm font-bold text-white bg-[#0F7B58] hover:bg-[#0B6346] rounded-xl disabled:opacity-50 cursor-pointer min-h-[44px]"
               >
-                {submitting ? 'Submitting Rating…' : 'Submit Feedback & Rating'}
+                {submitting ? 'Saving Rating & Remarks…' : 'Submit Rating & Remarks'}
               </button>
             </div>
           </form>

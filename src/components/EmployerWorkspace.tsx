@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   Briefcase,
   Calculator,
   CheckCircle2,
   Eye,
+  FileText,
   Film,
   Fuel,
   Globe,
@@ -19,6 +21,7 @@ import {
   ShieldCheck,
   Store,
   Trophy,
+  Truck,
   Users,
   XCircle,
   Zap,
@@ -45,10 +48,28 @@ import { SmallShopEnrollModal } from './SmallShopEnrollModal.tsx';
 import { TrainingMediaHub } from './TrainingMediaHub.tsx';
 import { PetrolAdvancePanel } from './PetrolAdvancePanel.tsx';
 import { LeaderboardRewardsPanel } from './LeaderboardRewardsPanel.tsx';
+import {
+  DailyPayslipsPanel,
+  buildDailyPayslipsForWorkspace,
+} from './DailyPayslipsPanel.tsx';
+import { DeliveryDocumentsPanel } from './DeliveryDocumentsPanel.tsx';
+import { TallyBridgePanel } from './TallyBridgePanel.tsx';
+import {
+  WorkFeedbackModal,
+  type FeedbackTargetContext,
+} from './WorkFeedbackModal.tsx';
 import { DigitalChowkFormalHub } from './DigitalChowkFormalHub.tsx';
 
 export type EmployerTab = 'home' | 'post' | 'applicants' | 'plans' | 'workspace';
-type EmployerHomeSection = 'jobs' | 'catalogue' | 'training' | 'advances' | 'leaderboard';
+type EmployerHomeSection =
+  | 'jobs'
+  | 'catalogue'
+  | 'training'
+  | 'advances'
+  | 'delivery_docs'
+  | 'payslips'
+  | 'leaderboard'
+  | 'tally';
 
 interface EmployerWorkspaceProps {
   workspace: WorkspaceBootstrap;
@@ -88,6 +109,11 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
   const [homeSection, setHomeSection] = useState<EmployerHomeSection>('jobs');
   const [webSearchModalOpen, setWebSearchModalOpen] = useState(false);
   const [smallShopModalOpen, setSmallShopModalOpen] = useState(false);
+  const [feedbackTarget, setFeedbackTarget] = useState<FeedbackTargetContext | null>(null);
+  const employerPayslipsCount = useMemo(
+    () => buildDailyPayslipsForWorkspace(workspace, 'employer').length,
+    [workspace]
+  );
 
   const isEkycVerified = Boolean(
     workspace.ekyc &&
@@ -457,6 +483,30 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setHomeSection('delivery_docs')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer min-h-[40px] ${
+                homeSection === 'delivery_docs'
+                  ? 'bg-[#0F7B58] text-white'
+                  : 'text-slate-700 hover:bg-emerald-50 hover:text-emerald-800'
+              }`}
+            >
+              <Truck className="w-4 h-4" aria-hidden="true" />
+              <span>Delivery Docs &amp; POD ({(workspace.deliveryDocuments ?? []).length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHomeSection('payslips')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer min-h-[40px] ${
+                homeSection === 'payslips'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>Daily Payslips &amp; Remarks ({employerPayslipsCount})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setHomeSection('leaderboard')}
               className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer min-h-[40px] ${
                 homeSection === 'leaderboard'
@@ -466,6 +516,18 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
             >
               <Trophy className="w-4 h-4" aria-hidden="true" />
               <span>Employee Leaderboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHomeSection('tally')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer min-h-[40px] ${
+                homeSection === 'tally'
+                  ? 'bg-[#1E2A4A] text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
+              <span>Tally Bridge</span>
             </button>
           </div>
 
@@ -503,6 +565,23 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
             />
           )}
 
+          {homeSection === 'delivery_docs' && (
+            <DeliveryDocumentsPanel
+              mode="employer"
+              workspace={workspace}
+              onRefresh={onRefresh}
+              onNotify={(msg) => setBanner(msg)}
+            />
+          )}
+
+          {homeSection === 'payslips' && (
+            <DailyPayslipsPanel
+              mode="employer"
+              workspace={workspace}
+              onGiveRatingRemarks={(target) => setFeedbackTarget(target)}
+            />
+          )}
+
           {homeSection === 'leaderboard' && (
             <LeaderboardRewardsPanel
               mode="employer"
@@ -514,6 +593,14 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
               recentReviews={workspace.workReviews ?? []}
               onRefresh={onRefresh}
               onOpenEkyc={onOpenEkyc}
+              onRateEmployee={(target) => setFeedbackTarget(target)}
+            />
+          )}
+
+          {homeSection === 'tally' && (
+            <TallyBridgePanel
+              workspace={workspace}
+              onNotify={(msg) => setBanner(msg)}
             />
           )}
 
@@ -1124,6 +1211,19 @@ export const EmployerWorkspace: React.FC<EmployerWorkspaceProps> = ({
         onJobsPosted={async (summaryText) => {
           await onRefresh();
           setBanner({ type: 'success', text: summaryText });
+        }}
+      />
+
+      <WorkFeedbackModal
+        open={feedbackTarget !== null}
+        target={feedbackTarget}
+        onClose={() => setFeedbackTarget(null)}
+        onSubmitted={async () => {
+          await onRefresh();
+          setBanner({
+            type: 'success',
+            text: 'Employee rating & remarks saved! Leaderboard rating and reward points updated.',
+          });
         }}
       />
     </div>

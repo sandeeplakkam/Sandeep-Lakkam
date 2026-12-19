@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  FileText,
   KeyRound,
   LocateFixed,
   Navigation,
@@ -11,10 +12,14 @@ import {
   SquareCheck,
   Star,
   Timer,
+  Truck,
+  X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient.ts';
 import type { MicroSlotRecord, WorkspaceBootstrap } from '../types/kaamnear.ts';
 import type { FeedbackTargetContext } from './WorkFeedbackModal.tsx';
+import { DailyPayslipModal, type DailyPayslipItem } from './DailyPayslipModal.tsx';
+import { DeliveryDocumentsPanel } from './DeliveryDocumentsPanel.tsx';
 import { HowItWorksPictureStrip } from './VisualDescriptionStory.tsx';
 
 interface EmployeeShiftsViewProps {
@@ -58,6 +63,14 @@ export const EmployeeShiftsView: React.FC<EmployeeShiftsViewProps> = ({
   const [workerDisputeNote, setWorkerDisputeNote] = useState<Record<number, string>>({});
   const [workerDisputeSubmitted, setWorkerDisputeSubmitted] = useState<Record<number, string>>({});
   const [attendanceMode, setAttendanceMode] = useState<'auto' | 'hybrid'>('hybrid');
+  const [activeSlip, setActiveSlip] = useState<DailyPayslipItem | null>(null);
+  const [activeDocContext, setActiveDocContext] = useState<{
+    shiftId: number;
+    assignmentId: number;
+    partyName: string;
+    location: string;
+    title: string;
+  } | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -783,25 +796,78 @@ export const EmployeeShiftsView: React.FC<EmployeeShiftsViewProps> = ({
                         <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                         Shift Completed · ₹{shift.dailyWageInr.toLocaleString('en-IN')} Paid via UPI Escrow
                       </span>
-                      {onRateEmployer && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
-                            onRateEmployer({
-                              workType: 'shift_assignment',
-                              workRefId: assignment.id,
-                              workTitle: shift.title,
-                              reviewerRole: 'worker',
-                              targetUid: shift.employerUid,
-                              targetName: shift.worksite.businessName,
+                            setActiveDocContext({
+                              shiftId: shift.id,
+                              assignmentId: assignment.id,
+                              partyName: shift.worksite.businessName,
+                              location: shift.worksite.address,
+                              title: shift.title,
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-lg hover:bg-emerald-100 cursor-pointer"
                         >
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
-                          <span>Rate Employer</span>
+                          <Truck className="w-3.5 h-3.5 text-[#0F7B58]" aria-hidden="true" />
+                          <span>Upload DC / Weighment</span>
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveSlip({
+                              slipNumber: `DJ-PAY-${new Date().getFullYear()}-${String(assignment.id).padStart(4, '0')}`,
+                              workType: 'shift_assignment',
+                              workRefId: assignment.id,
+                              shiftDate: shift.shiftDate,
+                              workTitle: shift.title,
+                              category: shift.category,
+                              employeeName: assignment.worker.fullName,
+                              employeeWorkerId: assignment.worker.id,
+                              employeeUid: assignment.worker.userUid,
+                              employeeUpiId:
+                                assignment.worker.upiId || workspace.ekyc?.upiId || 'verified@upi',
+                              aadhaarLast4: assignment.worker.aadhaarLast4 || '5492',
+                              employerName: shift.worksite.businessName,
+                              employerUid: shift.employerUid,
+                              worksiteAddress: shift.worksite.address,
+                              shiftWindow: shift.shiftTime,
+                              baseWageInr: shift.dailyWageInr,
+                              overtimeBonusInr: 0,
+                              advanceDeductedInr: 0,
+                              workerFeeInr: 0,
+                              netPayableInr: shift.dailyWageInr,
+                              upiReference: `UPI-ESC-${shift.id}${assignment.id}`,
+                              status: 'paid',
+                              paidAt: assignment.completedAt || shift.createdAt,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Daily Payslip</span>
+                        </button>
+                        {onRateEmployer && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRateEmployer({
+                                workType: 'shift_assignment',
+                                workRefId: assignment.id,
+                                workTitle: shift.title,
+                                reviewerRole: 'worker',
+                                targetUid: shift.employerUid,
+                                targetName: shift.worksite.businessName,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer"
+                          >
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
+                            <span>Rate &amp; Remarks</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -874,28 +940,65 @@ export const EmployeeShiftsView: React.FC<EmployeeShiftsViewProps> = ({
 
                 <div className="pt-2 border-t border-[#E2E8F0]">
                   {slot.status === 'completed' ? (
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#0F7B58] inline-flex items-center gap-1">
                         <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Completed &amp; Paid
                       </span>
-                      {onRateEmployer && (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() =>
-                            onRateEmployer({
+                          onClick={() => {
+                            const avgPayout = Math.round((slot.payoutMinInr + slot.payoutMaxInr) / 2);
+                            setActiveSlip({
+                              slipNumber: `DJ-SLOT-${new Date().getFullYear()}-${String(slot.id).padStart(4, '0')}`,
                               workType: 'micro_slot',
                               workRefId: slot.id,
+                              shiftDate: slot.slotDate,
                               workTitle: `${slot.roleCategory} (${slot.timeWindow})`,
-                              reviewerRole: 'worker',
-                              targetName: slot.storeName,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer"
+                              category: slot.roleCategory,
+                              employeeName: myWorker?.fullName || workspace.user.displayName,
+                              employeeWorkerId: myWorker?.id ?? null,
+                              employeeUid: workspace.user.uid,
+                              employeeUpiId: workspace.ekyc?.upiId || myWorker?.upiId || 'worker@upi',
+                              aadhaarLast4: myWorker?.aadhaarLast4 || '5492',
+                              employerName: slot.storeName,
+                              employerUid: null,
+                              worksiteAddress: `${slot.area}, ${slot.city}`,
+                              shiftWindow: slot.timeWindow,
+                              baseWageInr: slot.payoutMinInr,
+                              overtimeBonusInr: Math.max(0, avgPayout - slot.payoutMinInr),
+                              advanceDeductedInr: 0,
+                              workerFeeInr: 0,
+                              netPayableInr: avgPayout,
+                              upiReference: `UPI-SLOT-${slot.id}`,
+                              status: 'paid',
+                              paidAt: slot.createdAt,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
                         >
-                          <Star className="w-3 h-3 fill-amber-400 text-amber-500" aria-hidden="true" />
-                          <span>Rate Employer</span>
+                          <FileText className="w-3 h-3" aria-hidden="true" />
+                          <span>Payslip</span>
                         </button>
-                      )}
+                        {onRateEmployer && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRateEmployer({
+                                workType: 'micro_slot',
+                                workRefId: slot.id,
+                                workTitle: `${slot.roleCategory} (${slot.timeWindow})`,
+                                reviewerRole: 'worker',
+                                targetName: slot.storeName,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer"
+                          >
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-500" aria-hidden="true" />
+                            <span>Rate &amp; Remarks</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : slot.status === 'booked' && isMine ? (
                     <button
@@ -922,6 +1025,63 @@ export const EmployeeShiftsView: React.FC<EmployeeShiftsViewProps> = ({
           })}
         </div>
       </div>
+
+      <DailyPayslipModal
+        slip={activeSlip}
+        viewerRole="worker"
+        existingReviews={workspace.workReviews ?? []}
+        onClose={() => setActiveSlip(null)}
+        onGiveRatingRemarks={
+          onRateEmployer
+            ? (target) => {
+                setActiveSlip(null);
+                onRateEmployer(target);
+              }
+            : undefined
+        }
+      />
+
+      {activeDocContext && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Upload delivery documents for ${activeDocContext.title}`}
+          className="fixed inset-0 z-50 bg-slate-900/65 flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  Delivery Proof Documents · {activeDocContext.title}
+                </div>
+                <div className="text-xs text-slate-500">
+                  Upload Transit DC, Signed Received Copy (POD) &amp; Weighment Slip
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveDocContext(null)}
+                aria-label="Close delivery documents modal"
+                className="p-1.5 text-slate-500 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto flex-1 bg-slate-50">
+              <DeliveryDocumentsPanel
+                mode="worker"
+                workspace={workspace}
+                onRefresh={onRefresh}
+                defaultShiftId={activeDocContext.shiftId}
+                defaultAssignmentId={activeDocContext.assignmentId}
+                defaultPartyName={activeDocContext.partyName}
+                defaultLocation={activeDocContext.location}
+                onNotify={onNotify}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
